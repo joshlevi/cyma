@@ -82,7 +82,20 @@ Resolution of the height grid is 304 points across so that a 200 Hz square still
 
 ## Mandala
 
-The Physical setting is the model above. Mandala is a separate, artistic generator on the same sound. A pure tone becomes a star: concentric rings whose count rises with pitch, plus a petal count that also steps up with pitch. A fifth interlaces 3-fold and 2-fold petals. An octave doubles the fold count of the lower tone. A rough spectrum uses the same partials, but the petals drift and, when the tones are close, the figure pulses at the real beat. It is not a prediction of this dish. The switch fades between the two pictures in about half a second, and a snapshot or recording keeps whichever one is on screen.
+Mandala is not a second dish model and it is not a designed star. It is a picture of the measured spectrum. The Physical view remains the Faraday lattice. The line under the switch says so.
+
+What each visual property is driven by:
+
+- Which partials appear: the live analyser (YIN plus interpolated FFT peaks), the same path the microphone uses, for the mic, the tone, a file, binaural tones, and chants. A peak is kept when it is above the analyser’s clarity gate. There is no cap on how many.
+- Fundamental: the lowest partial that is at least a fifth as strong as the loudest one.
+- Ring spacing of a layer: the dish dispersion at that partial’s Faraday response, `k a` with `ω² = (gk + σk³/ρ) tanh(kh)`. Spacing is `2π/(k a)` across the radius. It is not rounded into a ring budget.
+- Fold count: harmonic number `n` when the partial sits on `n` times the fundamental (within 2%). A simple ratio (2:1, 3:2, 4:3, 5:4, 6:5, 5:3, 8:5, and the integer harmonics through 8) uses that integer as the fold. Nothing else is snapped to a favorite shape.
+- Recursion depth: how many of those partials are actually present. Each one is its own layer, finer when its frequency is higher, nested in the fundamental’s rings.
+- Brightness: the partial’s measured magnitude, left as measured. Layers are not divided by their sum, and a frame is not rescaled so that every spectrum peaks at the same white.
+- Dissonance: a partial that is not a harmonic and not a simple ratio keeps its own wavelength and its phase advances at the residual beat. The figure does not get an extra coat of noise, and it is not pulled back into a clean star.
+- The readout under the switch prints the measured fundamental, the partials, the ratios, the folds, and the depth.
+
+Removed from the previous Mandala: the fold ladder that turned 100 Hz into 6 petals and 528 Hz into 8, the ring count clamped between 3 and 16, the petal order clamped at 16, the fixed radial index (2 or 3) that ignored wavelength, the octave rule that doubled a bucket and then capped it at 16, the invented dissonant orders `(hz/7) mod 8`, and the division of every layer by the total magnitude.
 
 ## What is still not a measurement
 

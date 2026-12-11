@@ -1,205 +1,141 @@
-import { besselJp } from "./bessel.js";
-import { planModes } from "./physics.js";
+import { dispersionK, responseFrequency, DISH_RADIUS_M, planModes } from "./physics.js";
 
 /**
- * Artistic radial figures. Not a Faraday measurement.
- * A pure tone is a star of rings and petals. A simple ratio interlaces
- * those counts (a fifth is 3 and 2, an octave doubles the fold). A rough
- * set keeps the same partials but lets the petals drift.
+ * Mandala geometry is read from the measured partials.
+ * No pitch buckets, no ring ceiling, no rescaling that flattens a spectrum.
+ * Each partial keeps its own wavelength and its own magnitude.
  */
 
-const FOLD_STEPS = [4, 5, 6, 6, 7, 8, 8, 8];
-const ZERO_CACHE = new Map();
-
-/** Readable ring count. Rises with pitch, and stays coarse enough to see. */
-export function mandalaRings(hz) {
-  const t = Math.log(Math.max(40, hz) / 40) / Math.log(30);
-  return Math.max(3, Math.min(16, Math.round(3 + t * 12)));
-}
-
-/** Petal count for one tone. Rises in steps with pitch. */
-export function mandalaFolds(hz) {
-  const t = Math.log(Math.max(50, Math.min(1000, hz)) / 50) / Math.log(20);
-  const index = Math.round(t * (FOLD_STEPS.length - 1));
-  return FOLD_STEPS[Math.max(0, Math.min(FOLD_STEPS.length - 1, index))];
-}
+const SIMPLE = [
+  [2, 1],
+  [3, 2],
+  [4, 3],
+  [5, 4],
+  [6, 5],
+  [5, 3],
+  [8, 5],
+  [3, 1],
+  [4, 1],
+  [5, 1],
+  [6, 1],
+  [8, 1],
+];
 
 export function planMandala(peaks, amplitude, consonance, time) {
   const base = planModes(peaks, amplitude, consonance, time);
   if (!base.faraday) return base;
-  const tones = base.modes.map((mode) => ({ hz: mode.hz, mag: mode.mag || 1 }));
-  const locked = base.family === "squares" || base.family === "superlattice" || base.family === "hex" || base.family === "bessel";
-  let built;
-  if (!locked) built = drifting(tones, base.turb, time);
-  else if (base.family === "hex") built = octaveFigure(tones);
-  else if (tones.length === 1 || samePitch(tones)) built = pureFigure(tones[0].hz);
-  else built = ratioFigure(tones);
+  const list = (peaks || [])
+    .filter((peak) => peak && peak.hz > 3 && peak.mag > 0)
+    .slice()
+    .sort((a, b) => b.mag - a.mag);
+  if (!list.length) return base;
+  const f0 = fundamentalOf(list);
+  const layers = list.map((peak) => layerFor(peak, f0, time));
+  const depth = layers.length;
+  const ratios = layers
+    .filter((layer) => layer.ratio)
+    .map((layer) => layer.ratio);
+  const folds = [...new Set(layers.map((layer) => layer.fold))];
+  const beatHz = layers.reduce((best, layer) => {
+    if (!(layer.beat > 0.35)) return best;
+    return best === 0 || layer.beat < best ? layer.beat : best;
+  }, 0);
+  const waves = layers.map((layer) => ({
+    family: "spectrum",
+    hz: layer.hz,
+    ka: layer.ka,
+    fold: layer.locked && layer.fold <= 1 ? 1 : layer.fold,
+    mag: layer.mag,
+    phase: layer.phase,
+    m: layer.fold,
+  }));
+  const f0Text = formatHz(f0);
+  const ratioText = ratios.length ? ratios.join(" ") : "1:1";
+  const caption = `${f0Text} Hz · depth ${depth} · ${folds.join(",")} fold`;
   return {
     ...base,
-    waves: built.waves,
-    family: built.family,
-    caption: built.caption,
-    modes: tones.map((tone, i) => ({
-      hz: tone.hz,
-      responseHz: base.modes[i].responseHz,
-      rings: built.rings,
-      m: built.orders[Math.min(i, built.orders.length - 1)] || 0,
-      phase: built.waves[Math.min(i, built.waves.length - 1)].phase,
-      mag: tone.mag,
+    waves,
+    family: "measured",
+    disorder: 0,
+    beatHz,
+    caption,
+    measure: {
+      f0,
+      depth,
+      folds,
+      ratios,
+      partials: layers.map((layer) => ({
+        hz: layer.hz,
+        mag: layer.mag,
+        fold: layer.fold,
+        rings: layer.rings,
+        ratio: layer.ratio || `${layer.fold}:1`,
+        locked: layer.locked,
+      })),
+      text: `${f0Text} Hz · partials ${layers.map((layer) => formatHz(layer.hz)).join(", ")} · ${ratioText} · folds ${folds.join(",")} · depth ${depth}`,
+    },
+    modes: layers.map((layer) => ({
+      hz: layer.hz,
+      responseHz: layer.responseHz,
+      rings: layer.rings,
+      m: layer.fold,
+      phase: layer.phase,
+      mag: layer.mag,
     })),
   };
 }
 
-function pureFigure(hz) {
-  const rings = mandalaRings(hz);
-  const folds = mandalaFolds(hz);
-  return {
-    family: "mandala",
-    rings,
-    orders: [folds],
-    caption: `${folds}-fold · ${rings} ring${rings === 1 ? "" : "s"}`,
-    waves: [
-      petal(0, rings, 0.7, 0),
-      petal(folds, Math.max(2, Math.round(rings / 3)), 1, 0),
-    ],
-  };
+/** Radial crest spacing, in fractions of the dish radius, at this drive frequency. */
+export function radialSpacing(hz) {
+  const ka = dispersionK(responseFrequency(hz)) * DISH_RADIUS_M;
+  return (2 * Math.PI) / ka;
 }
 
-function octaveFigure(tones) {
-  const low = Math.min(...tones.map((tone) => tone.hz));
-  const high = Math.max(...tones.map((tone) => tone.hz));
-  const folds = Math.min(16, mandalaFolds(low) * 2);
-  const rings = mandalaRings(high);
-  return {
-    family: "mandala",
-    rings,
-    orders: [folds],
-    caption: `${folds}-fold · octave`,
-    waves: [
-      petal(0, rings, 0.62, 0),
-      petal(Math.max(3, Math.round(folds / 2)), Math.max(2, Math.round(rings / 4)), 0.55, 0),
-      petal(folds, Math.max(2, Math.round(rings / 3)), 1, 0),
-    ],
-  };
+function fundamentalOf(list) {
+  const peak = Math.max(...list.map((item) => item.mag));
+  const strong = list.filter((item) => item.mag >= peak * 0.2);
+  return Math.min(...(strong.length ? strong : list).map((item) => item.hz));
 }
 
-function ratioFigure(tones) {
-  const root = Math.min(...tones.map((tone) => tone.hz));
-  const orders = [];
-  const notes = [];
-  for (let i = 0; i < tones.length; i += 1) {
-    if (Math.abs(tones[i].hz - root) < 0.8) continue;
-    const ratio = bestRatio(root, tones[i].hz);
-    if (ratio.cents > 40) continue;
-    if (!orders.includes(ratio.q)) orders.push(ratio.q);
-    if (!orders.includes(ratio.p)) orders.push(ratio.p);
-    notes.push(`${ratio.p}:${ratio.q}`);
-  }
-  if (!orders.length) return pureFigure(root);
-  const rings = mandalaRings(Math.max(...tones.map((tone) => tone.hz)));
-  const waves = [petal(0, rings, 0.22, 0)];
-  orders.forEach((order, index) => {
-    waves.push(petal(order, 1, 1.1, 0));
-  });
-  const ratioNote = [...new Set(notes)].join(" · ") || orders.slice().reverse().join(":");
+function layerFor(peak, f0, time) {
+  const hz = peak.hz;
+  const responseHz = responseFrequency(hz);
+  const ka = dispersionK(responseHz) * DISH_RADIUS_M;
+  const rings = ka / (2 * Math.PI);
+  const ratio = hz / f0;
+  const nearest = Math.max(1, Math.round(ratio));
+  const residual = Math.abs(hz - nearest * f0);
+  const harmonic = residual / f0 < 0.02;
+  const simple = harmonic ? null : matchSimple(ratio);
+  const locked = harmonic || !!simple;
+  const fold = harmonic ? nearest : simple ? simple.p : nearest;
+  const beat = locked ? 0 : residual;
+  const phase = locked ? 0 : residual * time * Math.PI * 2 + ratio * 1.3;
   return {
-    family: "mandala",
+    hz,
+    mag: peak.mag,
+    responseHz,
+    ka,
     rings,
-    orders,
-    caption: `${ratioNote} · ${rings} rings`,
-    waves,
-  };
-}
-
-function drifting(tones, turb, time) {
-  const rings = mandalaRings(tones[0].hz);
-  const waves = [];
-  const orders = [];
-  tones.forEach((tone, i) => {
-    const order = 3 + ((Math.round(tone.hz / 7) + i * 4) % 8);
-    orders.push(order);
-    const phase = time * (0.7 + turb * 1.6) * (0.6 + i * 0.45);
-    waves.push(petal(order, Math.max(2, Math.round(rings / 3)), tone.mag, phase));
-  });
-  return {
-    family: "drift",
-    rings,
-    orders,
-    caption: "Drifting figure",
-    waves,
-  };
-}
-
-function petal(order, radial, mag, phase) {
-  const safeOrder = Math.max(0, Math.min(16, order | 0));
-  const index = safeOrder === 0
-    ? Math.max(1, Math.min(12, radial | 0))
-    : safeOrder <= 4 ? 3 : 2;
-  return {
-    family: "bessel",
-    m: safeOrder,
-    ka: jpZero(safeOrder, index),
-    mag,
+    fold,
+    locked,
+    beat,
     phase,
-    angle: 0,
+    ratio: harmonic ? `${nearest}:1` : simple ? `${simple.p}:${simple.q}` : "",
   };
 }
 
-function samePitch(tones) {
-  const low = Math.min(...tones.map((tone) => tone.hz));
-  const high = Math.max(...tones.map((tone) => tone.hz));
-  return high - low < 0.8;
-}
-
-function bestRatio(f1, f2) {
-  const ratio = Math.max(f1, f2) / Math.max(1e-6, Math.min(f1, f2));
-  let best = { p: 1, q: 1, cents: Infinity };
-  for (let q = 1; q <= 8; q += 1) {
-    for (let p = q; p <= 12; p += 1) {
-      if (gcd(p, q) !== 1) continue;
-      const cents = Math.abs(1200 * Math.log2(ratio / (p / q)));
-      if (cents < best.cents) best = { p, q, cents };
-    }
+function matchSimple(ratio) {
+  let best = null;
+  for (const [p, q] of SIMPLE) {
+    const cents = Math.abs(1200 * Math.log2(ratio / (p / q)));
+    if (cents > 18) continue;
+    if (!best || cents < best.cents) best = { p, q, cents };
   }
   return best;
 }
 
-function jpZero(m, s) {
-  const key = `${m}:${s}`;
-  const cached = ZERO_CACHE.get(key);
-  if (cached) return cached;
-  let x = m === 0 ? 1 : Math.max(0.4, m * 0.7);
-  let prev = besselJp(m, x);
-  let found = 0;
-  let zero = x;
-  while (found < s && x < 90) {
-    const step = 0.08;
-    const y = besselJp(m, x + step);
-    if (prev === 0 || prev * y < 0) {
-      let lo = x;
-      let hi = x + step;
-      for (let n = 0; n < 24; n += 1) {
-        const mid = (lo + hi) / 2;
-        if (besselJp(m, lo) * besselJp(m, mid) <= 0) hi = mid;
-        else lo = mid;
-      }
-      found += 1;
-      zero = (lo + hi) / 2;
-    }
-    x += step;
-    prev = y;
-  }
-  ZERO_CACHE.set(key, zero);
-  return zero;
-}
-
-function gcd(a, b) {
-  let x = Math.abs(a);
-  let y = Math.abs(b);
-  while (y) {
-    const t = x % y;
-    x = y;
-    y = t;
-  }
-  return x || 1;
+function formatHz(hz) {
+  const rounded = Math.round(hz * 10) / 10;
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
 }

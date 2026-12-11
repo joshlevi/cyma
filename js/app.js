@@ -108,6 +108,7 @@ function mount() {
       color: drive.color,
       beatHz: drive.beatHz,
       style: state.viewMode,
+      spectrum: drive.measured,
       dt,
     });
     view = { ...drive, figure: water.label };
@@ -152,6 +153,7 @@ function template() {
           <button type="button" id="mode-mandala" aria-pressed="false" title="Artistic figures, not a Faraday measurement">Mandala</button>
         </div>
         <p class="hint" id="mode-note">Physical: Faraday waves in the dish.</p>
+        <p class="hint" id="mandala-read" hidden></p>
         <p class="status" id="status"></p>
         <div id="mic-readout" hidden>
           <p class="mic-pitch" id="mic-pitch"></p>
@@ -486,6 +488,12 @@ function paintReadout() {
   if (note) parts.push(`${note.note} ${signed(note.cents)}`);
   meta.textContent = parts.join(" · ");
   figure.textContent = view.figure;
+  const read = $("mandala-read");
+  if (read) {
+    const show = state.viewMode === "mandala" && water && water.measure && !silent;
+    read.hidden = !show;
+    if (show) read.textContent = water.measure.text;
+  }
   meter.style.width = `${Math.round(view.amp * 100)}%`;
   meter.style.background = cssColor(view.color);
   paintMicReadout();
@@ -632,7 +640,18 @@ function sampleDrive() {
     quality: qualityOf(hz, silent ? 1 : score, silent),
     partials: source === "mic" && !silent ? partialLine(peaks) : "",
     spectrum: source === "mic" && reading ? reading.spectrum : null,
+    measured: copyMeasured(reading),
   };
+}
+
+function copyMeasured(reading) {
+  if (!reading || !(reading.count > 0) || !(reading.clarity > 0.45)) return null;
+  const out = [];
+  for (let i = 0; i < reading.count; i += 1) {
+    const peak = reading.peaks[i];
+    if (peak && peak.hz > 20 && peak.mag > 0) out.push({ hz: peak.hz, mag: peak.mag });
+  }
+  return out.length ? out : null;
 }
 
 function partialLine(peaks) {
@@ -971,7 +990,7 @@ function setViewMode(mode) {
     mandala.setAttribute("aria-pressed", artistic ? "true" : "false");
     if (note) {
       note.textContent = artistic
-        ? "Mandala: artistic figures, not a measurement."
+        ? "Mandala draws the measured spectrum. Physical is the dish itself."
         : "Physical: Faraday waves in the dish.";
     }
   }

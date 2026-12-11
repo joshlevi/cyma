@@ -83,7 +83,9 @@ export class WaterView {
     if (this.styleMix < 0.001) this.styleMix = 0;
     if (this.styleMix > 0.999) this.styleMix = 1;
     const physical = planModes(input.peaks, input.amp, input.consonance, this.time);
-    const mandala = this.styleMix > 0.004 ? planMandala(input.peaks, input.amp, input.consonance, this.time) : physical;
+    const heard = input.spectrum && input.spectrum.length ? input.spectrum : input.peaks;
+    const mandala = this.styleMix > 0.004 ? planMandala(heard, input.amp, input.consonance, this.time) : physical;
+    this.measure = this.styleMix > 0.5 && mandala.measure ? mandala.measure : null;
     const shown = this.styleMix > 0.5 ? mandala : physical;
     const driven = !input.silent && ((physical.waves && physical.waves.length) || (mandala.waves && mandala.waves.length));
     if (driven && shown.waves && shown.waves[0] && shown.waves[0].ka) this.ka = shown.waves[0].ka;

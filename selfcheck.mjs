@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { consonance, roughness, turbulence } from "./js/consonance.js";
 import { besselJp } from "./js/bessel.js";
-import { mandalaFolds, mandalaRings, planMandala } from "./js/mandala.js";
+import { planMandala, radialSpacing } from "./js/mandala.js";
 import { displayRings, dispersionK, micPatternLevel, planModes, responseFrequency, surfaceHeight } from "./js/physics.js";
 import { analyzeBuffer } from "./js/analyze.js";
 import { chooseFundamental, collectPeaks, magnitudeDb, noiseFloor, yinPitch } from "./js/pitch.js";
@@ -322,41 +322,82 @@ assert.ok(Math.abs(besselJp(low.waves[0].m, low.waves[0].ka)) < 0.04, `wall slop
 
 const same = planModes([{ hz: 220, mag: 1 }, { hz: 220, mag: 1 }], 0.6, 1, 0);
 assert.equal(same.family, "squares");
-assert.ok(mandalaRings(528) > mandalaRings(100), `rings ${mandalaRings(100)} ${mandalaRings(528)}`);
-assert.ok(mandalaFolds(528) >= mandalaFolds(100));
-const mandalaTone = planMandala([{ hz: 220, mag: 1 }], 0.6, 1, 0);
-const mandalaOctave = planMandala([{ hz: 220, mag: 1 }, { hz: 440, mag: 1 }], 0.6, octave, 0);
-const mandalaFifth = planMandala([{ hz: 220, mag: 1 }, { hz: 330, mag: 1 }], 0.6, fifth, 0.4);
-const mandalaTriad = planMandala(
-  [{ hz: 220, mag: 1 }, { hz: 275, mag: 1 }, { hz: 330, mag: 1 }],
-  0.6,
-  major,
-  0.2,
-);
-const mandalaTritoneA = planMandala(pair(2 ** (6 / 12)), 0.6, tritone, 0.15);
-const mandalaTritoneB = planMandala(pair(2 ** (6 / 12)), 0.6, tritone, 0.85);
-assert.ok(mandalaOctave.waves.some((wave) => wave.m === mandalaFolds(220) * 2), JSON.stringify(mandalaOctave.waves.map((wave) => wave.m)));
-assert.ok(mandalaFifth.waves.some((wave) => wave.m === 3) && mandalaFifth.waves.some((wave) => wave.m === 2));
-assert.ok(mandalaFifth.caption.includes("3:2"), mandalaFifth.caption);
-assert.ok(mandalaFifth.waves.every((wave) => wave.phase === 0));
-assert.equal(mandalaTriad.family, "mandala");
-assert.ok(mandalaTriad.waves.filter((wave) => wave.m > 0).length >= 3);
-assert.equal(mandalaTritoneA.family, "drift");
-assert.notEqual(mandalaTritoneA.waves[0].phase, mandalaTritoneB.waves[0].phase);
-assert.ok(mandalaRings(100) < mandalaRings(528));
-let mandalaHold = 0;
-let mandalaDrift = 0;
-for (let i = 0; i < 24; i += 1) {
-  const x = (i / 23) * 1.2 - 0.6;
-  const heldA = surfaceHeight(mandalaFifth, x, 0.15, 0.15);
-  const heldB = surfaceHeight(mandalaFifth, x, 0.15, 0.85);
-  mandalaHold += (heldA - heldB) ** 2;
-  const moveA = surfaceHeight(mandalaTritoneA, x, 0.15, 0.15);
-  const moveB = surfaceHeight(mandalaTritoneB, x, 0.15, 0.85);
-  mandalaDrift += (moveA - moveB) ** 2;
+const toneMarks = [136.1, 396, 417, 432, 528, 639, 741, 852];
+const spacings = toneMarks.map((hz) => radialSpacing(hz));
+for (let i = 1; i < spacings.length; i += 1) {
+  assert.ok(spacings[i] < spacings[i - 1], `spacing ${toneMarks[i]} ${spacings[i]} vs ${spacings[i - 1]}`);
 }
-assert.ok(mandalaDrift > mandalaHold * 8, `mandala drift ${mandalaDrift} hold ${mandalaHold}`);
-assert.ok(mandalaTone.waves.some((wave) => wave.m === mandalaFolds(220)));
+function measuredGaps(hz) {
+  const plan = planMandala([{ hz, mag: 1 }], 0.6, 1, 0);
+  const steps = 4000;
+  const peaks = [];
+  let older = surfaceHeight(plan, 0, 0, 0);
+  let prev = surfaceHeight(plan, 1 / steps, 0, 0);
+  for (let i = 2; i < steps; i += 1) {
+    const x = i / steps;
+    const h = surfaceHeight(plan, x, 0, 0);
+    if (prev >= older && prev >= h) peaks.push((i - 1) / steps);
+    older = prev;
+    prev = h;
+  }
+  const gaps = [];
+  for (let i = 1; i < peaks.length; i += 1) gaps.push(peaks[i] - peaks[i - 1]);
+  gaps.sort((a, b) => a - b);
+  return gaps[Math.floor(gaps.length / 2)] || 0;
+}
+for (const hz of [136.1, 396, 528, 852]) {
+  const gap = measuredGaps(hz);
+  const expect = radialSpacing(hz);
+  assert.ok(Math.abs(gap / expect - 1) < 0.08, `${hz} gap ${gap} expect ${expect}`);
+}
+function sung(hz) {
+  return [1, 0.62, 0.4, 0.28, 0.18, 0.12].map((mag, index) => ({ hz: hz * (index + 1), mag }));
+}
+const sine528 = planMandala([{ hz: 528, mag: 1 }], 0.6, 1, 0);
+const chant528 = planMandala(sung(528), 0.6, 1, 0);
+assert.equal(sine528.measure.depth, 1);
+assert.equal(chant528.measure.depth, 6);
+assert.ok(chant528.measure.folds.includes(2) && chant528.measure.folds.includes(6));
+assert.ok(chant528.waves.every((wave) => wave.phase === 0));
+function fieldOf(plan) {
+  const n = 36;
+  const values = [];
+  for (let y = 0; y < n; y += 1) {
+    for (let x = 0; x < n; x += 1) {
+      const nx = ((x + 0.5) / n) * 1.6 - 0.8;
+      const ny = ((y + 0.5) / n) * 1.6 - 0.8;
+      values.push(surfaceHeight(plan, nx, ny, 0.4));
+    }
+  }
+  return values;
+}
+function correlate(a, b) {
+  let xy = 0;
+  let xx = 0;
+  let yy = 0;
+  for (let i = 0; i < a.length; i += 1) {
+    xy += a[i] * b[i];
+    xx += a[i] * a[i];
+    yy += b[i] * b[i];
+  }
+  return xy / Math.sqrt(xx * yy);
+}
+const sineField = fieldOf(sine528);
+const chantField = fieldOf(chant528);
+assert.ok(correlate(sineField, chantField) < 0.85, "sine and chant at 528 should differ");
+const signatures = toneMarks.map((hz) => fieldOf(planMandala(sung(hz), 0.6, 1, 0.4)));
+let closest = 0;
+for (let i = 0; i < signatures.length; i += 1) {
+  for (let j = i + 1; j < signatures.length; j += 1) {
+    closest = Math.max(closest, correlate(signatures[i], signatures[j]));
+  }
+}
+assert.ok(closest < 0.97, `chant signatures too alike ${closest}`);
+assert.ok(correlate(signatures[1], signatures[signatures.length - 1]) < 0.5, "396 and 852 should not match");
+const driftA = planMandala(pair(2 ** (6 / 12)), 0.6, tritone, 0.2);
+const driftB = planMandala(pair(2 ** (6 / 12)), 0.6, tritone, 1.1);
+assert.ok(driftA.waves.some((wave) => !wave.phase || wave.phase !== driftB.waves.find((item) => item.hz === wave.hz)?.phase));
+assert.ok(correlate(fieldOf(driftA), fieldOf(driftB)) < 0.95);
 
 const ears = planModes([{ hz: 200, mag: 1 }, { hz: 210, mag: 1 }], 0.6, consonance([{ hz: 200, mag: 1 }, { hz: 210, mag: 1 }]), 0.3);
 assert.equal(ears.family, "beat");
