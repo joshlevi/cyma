@@ -1,3 +1,5 @@
+import { turbulence } from "./consonance.js";
+
 /**
  * Gravity-capillary water waves for a circular dish.
  *
@@ -67,14 +69,13 @@ export function planModes(peaks, amplitude, consonance, time) {
     return { modes: [], turb: 0, faraday: false };
   }
   const score = clamp(consonance, 0, 1);
-  const locked = score >= 0.7;
-  const turb = locked ? 0 : (0.7 - score) / 0.7;
-  const orders = locked ? lockedOrders(src) : src.map((_, i) => 3 + ((i * 2) % 6));
+  const turb = turbulence(score);
+  const orders = turb < 0.22 ? lockedOrders(src) : src.map((_, i) => 3 + ((i * 2) % 6));
   const modes = src.map((p, i) => {
     const responseHz = p.hz / 2;
     const rings = displayRings(responseHz);
     const m = orders[i];
-    const phase = locked ? 0 : time * (0.9 + i * 1.25) * (0.45 + turb);
+    const phase = turb < 0.22 ? 0 : time * (0.35 + turb * 1.8) * (0.4 + i * 0.55);
     return { hz: p.hz, responseHz, rings, m, phase, mag: p.mag };
   });
   return { modes, turb, faraday: true };

@@ -1,6 +1,6 @@
 import { analyzeBuffer, formatSummary } from "./analyze.js";
 import { AudioEngine, partialsFor } from "./audio.js";
-import { consonance } from "./consonance.js";
+import { beatingHz, consonance } from "./consonance.js";
 import {
   CHORD_QUALITIES,
   CHURCH_MODES,
@@ -798,7 +798,7 @@ function statusText() {
     if (view.layer) return `${view.layer} · ${formatHz(view.hz)} Hz`;
     return "The water follows the tone.";
   }
-  return "Quiet. The water stays still until there is sound.";
+  return "Quiet. Drops cross the water until there is sound.";
 }
 
 function sampleDrive() {
@@ -820,16 +820,20 @@ function sampleDrive() {
       peaks = partialsFor(funds, "sine");
       score = consonance(funds.map((hz) => ({ hz, mag: 1 })));
       heard = Math.min(...funds);
+      beatHz = beatingHz(peaks);
     }
     const sensed = reading ? Math.min(1, reading.amp * 2.6) : 0;
     amp = funds.length ? Math.max(sensed, 0.48) : 0;
   } else if (source === "tone") {
     if (binauralOnly) {
-      const carrier = (state.leftHz + state.rightHz) / 2;
+      const pair = [
+        { hz: state.leftHz, mag: 1 },
+        { hz: state.rightHz, mag: 1 },
+      ];
+      peaks = pair;
+      score = consonance(pair);
       beatHz = Math.abs(state.rightHz - state.leftHz);
-      peaks = partialsFor([carrier], state.wave).slice(0, 2);
-      score = 1;
-      heard = carrier;
+      heard = (state.leftHz + state.rightHz) / 2;
     } else {
       const funds = engine.fundamentals();
       const shaped = state.fmIndex > 0.08 || state.lfoDepth > 0.08;
@@ -871,7 +875,7 @@ function sampleDrive() {
       amp = micPatternLevel(micEnv);
       score = consonance(micHold);
       heard = micHoldHz;
-      beatHz = clusterBeat(micHold);
+      beatHz = beatingHz(micHold);
     }
   } else if (source !== "idle" && reading && reading.count > 0) {
     const scaled = Math.min(1, reading.amp * 1.5);
@@ -880,7 +884,7 @@ function sampleDrive() {
       amp = scaled;
       score = consonance(reading.peaks);
       heard = reading.hz;
-      beatHz = clusterBeat(reading.peaks);
+      beatHz = beatingHz(reading.peaks);
     }
   }
   const silent = source === "idle" || peaks.length === 0 || amp < 0.02;

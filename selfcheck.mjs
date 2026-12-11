@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { consonance } from "./js/consonance.js";
+import { consonance, roughness, turbulence } from "./js/consonance.js";
 import { displayRings, dispersionK, micPatternLevel, planModes } from "./js/physics.js";
 import { analyzeBuffer } from "./js/analyze.js";
 import { partialFrequency } from "./js/piano.js";
@@ -42,7 +42,7 @@ assert.equal(quiet.modes.length, 0);
 assert.equal(quiet.faraday, false);
 
 const stable = planModes([{ hz: 440, mag: 1 }, { hz: 660, mag: 1 }], 0.6, fifth, 0.4);
-assert.equal(stable.turb, 0);
+assert.ok(stable.turb < 0.15, `fifth turb ${stable.turb}`);
 assert.equal(stable.faraday, true);
 assert.ok(stable.modes.every((mode) => mode.phase === 0));
 assert.ok(stable.modes[0].responseHz === 220);
@@ -107,6 +107,31 @@ const major = consonance([{ hz: 261.63, mag: 1 }, { hz: 329.63, mag: 1 }, { hz: 
 const clash = consonance([{ hz: 261.63, mag: 1 }, { hz: 369.99, mag: 1 }]);
 assert.ok(major > 0.75, `major triad ${major}`);
 assert.ok(clash < major, `tritone ${clash} vs major ${major}`);
+
+function pairRough(ratio) {
+  return roughness([{ hz: 440, mag: 1 }, { hz: 440 * ratio, mag: 1 }]);
+}
+const unison = roughness([{ hz: 440, mag: 1 }]);
+const octaveRough = pairRough(2);
+const fifthRough = pairRough(3 / 2);
+const majorThird = pairRough(5 / 4);
+const tritoneRough = pairRough(2 ** (6 / 12));
+const minorSecond = pairRough(2 ** (1 / 12));
+const noisyRough = roughness([
+  { hz: 180, mag: 1 },
+  { hz: 230, mag: 0.8 },
+  { hz: 310, mag: 0.7 },
+  { hz: 470, mag: 0.6 },
+  { hz: 690, mag: 0.5 },
+]);
+assert.ok(unison < octaveRough, `unison ${unison} octave ${octaveRough}`);
+assert.ok(octaveRough < fifthRough, `octave ${octaveRough} fifth ${fifthRough}`);
+assert.ok(fifthRough < majorThird, `fifth ${fifthRough} third ${majorThird}`);
+assert.ok(majorThird < tritoneRough, `third ${majorThird} tritone ${tritoneRough}`);
+assert.ok(majorThird < minorSecond, `third ${majorThird} m2 ${minorSecond}`);
+assert.ok(unison < noisyRough, `tone ${unison} noise ${noisyRough}`);
+assert.ok(turbulence(1 - fifthRough) < 0.2, `fifth turb ${turbulence(1 - fifthRough)}`);
+assert.ok(turbulence(1 - tritoneRough) > 0.55, `tritone turb ${turbulence(1 - tritoneRough)}`);
 
 const pitchN = 4096;
 const pitchDiff = new Float32Array(pitchN);

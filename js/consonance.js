@@ -27,41 +27,83 @@ export function consonance(peaks) {
   return consonanceDetail(peaks).score;
 }
 
+/** 0 is a pure tone. Larger means a rougher, less symmetric surface. */
+export function roughness(peaks) {
+  return consonanceDetail(peaks).roughness;
+}
+
 export function consonanceDetail(peaks) {
   const list = (peaks || [])
     .filter((p) => p && p.hz > 1 && (p.mag == null || p.mag > 0.05))
     .slice(0, 6)
     .map((p) => ({ hz: p.hz, mag: p.mag == null ? 1 : p.mag }));
   if (list.length <= 1) return { score: 1, simplicity: 1, roughness: 0 };
-  if (isHarmonicSeries(list)) return { score: 1, simplicity: 1, roughness: 0 };
+  if (isHarmonicSeries(list) && list.length >= 3) return { score: 1, simplicity: 1, roughness: 0.04 };
 
   let sim = 0;
   let rough = 0;
-  let scoreAcc = 0;
+  let dissonance = 0;
   let weight = 0;
   for (let i = 0; i < list.length; i += 1) {
     for (let j = i + 1; j < list.length; j += 1) {
       const w = list[i].mag * list[j].mag;
       const interval = bestInterval(list[i].hz, list[j].hz);
-      const roughness = plompLevelt(list[i].hz, list[j].hz);
-      const roughN = Math.min(1, roughness / 0.16);
-      // A close match to a small-integer ratio stays geometric even when
-      // the partials still carry some roughness. Complex ratios do not.
-      const pairScore = interval.favorite && interval.cents < 25
-        ? 0.9 + 0.1 * (1 - roughN)
-        : interval.simplicity * (1 - 0.72 * roughN);
+      const plomp = plompLevelt(list[i].hz, list[j].hz);
+      const pair = pairDissonance(interval, plomp);
       sim += interval.simplicity * w;
-      rough += roughness * w;
-      scoreAcc += pairScore * w;
+      rough += plomp * w;
+      dissonance += pair * w;
       weight += w;
     }
   }
   if (weight <= 0) return { score: 1, simplicity: 1, roughness: 0 };
+  const roughN = clamp(dissonance / weight, 0, 1);
   return {
-    score: clamp(scoreAcc / weight, 0, 1),
+    score: 1 - roughN,
     simplicity: sim / weight,
-    roughness: rough / weight,
+    roughness: roughN,
   };
+}
+
+/**
+ * How hard the surface should break symmetry.
+ * Simple ratios stay near 0. A tritone or minor second climbs toward 1.
+ */
+/** Slowest audible beating among partials, in Hz. Zero when nothing throbs. */
+export function beatingHz(peaks) {
+  const list = (peaks || []).filter((p) => p && p.hz > 1 && (p.mag == null || p.mag > 0.05));
+  let best = 0;
+  for (let i = 0; i < list.length; i += 1) {
+    for (let j = i + 1; j < list.length; j += 1) {
+      const delta = Math.abs(list[i].hz - list[j].hz);
+      if (delta < 0.35 || delta > 18) continue;
+      if (!best || delta < best) best = delta;
+    }
+  }
+  return best;
+}
+
+export function turbulence(consonanceScore) {
+  const d = 1 - clamp(consonanceScore, 0, 1);
+  if (d < 0.18) return d * 0.28;
+  return Math.min(1, 0.05 + (d - 0.18) * 1.22);
+}
+
+function pairDissonance(interval, plomp) {
+  const roughN = Math.min(1, plomp / 0.17);
+  const key = interval.key;
+  const cents = interval.cents;
+  if (key === "1:1" && cents < 18) return cents / 280;
+  const simple = {
+    "2:1": 0.07,
+    "3:2": 0.12,
+    "4:3": 0.15,
+    "5:3": 0.17,
+    "5:4": 0.16,
+    "6:5": 0.14,
+  };
+  if (interval.favorite && cents < 30 && simple[key] != null) return simple[key] + roughN * 0.03;
+  return clamp(0.58 + 0.42 * (1 - interval.simplicity) + roughN * 0.3, 0, 1);
 }
 
 /** Sethares form of the Plomp–Levelt curve. Peaks near a minor second. */
@@ -97,6 +139,7 @@ function bestInterval(f1, f2) {
     ? bestCents * 0.65
     : bestCents + (favorite ? 0 : 18) + (complex ? 80 : 0);
   return {
+    key: bestKey,
     cents: bestCents,
     favorite,
     simplicity: Math.exp(-(adjusted * adjusted) / (2 * 36 * 36)),
