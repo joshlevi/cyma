@@ -78,6 +78,17 @@ header {
   text-transform: uppercase;
 }
 
+.history-link {
+  display: inline-block;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-decoration: none;
+}
+
+.history-link:hover { color: var(--gold); }
+
 .readout { text-align: center; min-width: 0; }
 
 .readout .hz {

@@ -164,6 +164,7 @@ function template() {
         <div class="brand">
           <h1>CYMA</h1>
           <p>Visible sound</p>
+          <a class="history-link" href="/cyma/history/">Version history</a>
         </div>
         <div class="readout" id="readout">
           <p class="hz" id="hz">—</p>
