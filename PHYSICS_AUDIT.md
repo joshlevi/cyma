@@ -86,13 +86,13 @@ Mandala is not a second dish model and it is not a designed star. It is a pictur
 
 What each visual property is driven by:
 
-- Which partials appear: the live analyser (YIN plus interpolated FFT peaks), the same path the microphone uses, for the mic, the tone, a file, binaural tones, and chants. A peak is kept when it is above the analyser’s clarity gate. There is no cap on how many.
+- Which partials appear: the live analyser (YIN plus interpolated FFT peaks), the same path the microphone uses, for the mic, the tone, a file, binaural tones, and chants. A peak is kept when clarity is above 0.45 and the peak is within 36 dB of the loudest. The analyser keeps 16 peaks, which is the measurement window, not a petal budget.
 - Fundamental: the lowest partial that is at least a fifth as strong as the loudest one.
 - Ring spacing of a layer: the dish dispersion at that partial’s Faraday response, `k a` with `ω² = (gk + σk³/ρ) tanh(kh)`. Spacing is `2π/(k a)` across the radius. It is not rounded into a ring budget.
-- Fold count: harmonic number `n` when the partial sits on `n` times the fundamental (within 2%). A simple ratio (2:1, 3:2, 4:3, 5:4, 6:5, 5:3, 8:5, and the integer harmonics through 8) uses that integer as the fold. Nothing else is snapped to a favorite shape.
-- Recursion depth: how many of those partials are actually present. Each one is its own layer, finer when its frequency is higher, nested in the fundamental’s rings.
-- Brightness: the partial’s measured magnitude, left as measured. Layers are not divided by their sum, and a frame is not rescaled so that every spectrum peaks at the same white.
-- Dissonance: a partial that is not a harmonic and not a simple ratio keeps its own wavelength and its phase advances at the residual beat. The figure does not get an extra coat of noise, and it is not pulled back into a clean star.
+- Fold count: harmonic number `n` when the partial sits within 35 cents of `n` times the fundamental. A simple ratio (2:1, 3:2, 4:3, 5:4, 6:5, 5:3, 8:5, and the integer harmonics through 8) within 18 cents uses that integer as the fold. Nothing else is snapped to a favorite shape.
+- Recursion depth: how many of those partials clear the analyser (above the noise floor, within 36 dB of the loudest, up to the 16 peaks it keeps). Each one is its own layer, finer when its frequency is higher, nested in the fundamental’s rings.
+- Brightness and line weight: the partial’s measured magnitude, left as measured. Layers are not divided by their sum, and a frame is not rescaled so that every spectrum peaks at the same white. Each partial is drawn as a narrow ridge of its own wave. The ridge width is a fixed fraction of that partial’s wavelength (never wider than the grid can sample), so a higher frequency stays a finer line and one partial does not paint over the next. The fold is drawn as that many lobes, narrowed by the same fixed power at every pitch, so the lobes stay countable instead of blending into a disk.
+- Dissonance: a partial that is not a harmonic and not a simple ratio keeps its own wavelength. Its rings and its nearest-integer fold both advance at the residual, `|f − n f0|`, so the figure turns at that rate instead of freezing into a star. A slow residual (under 16 Hz) also pulses the whole figure at that beat. Faster residuals are not given an extra amplitude strobe. No noise coat is added.
 - The readout under the switch prints the measured fundamental, the partials, the ratios, the folds, and the depth.
 
 Removed from the previous Mandala: the fold ladder that turned 100 Hz into 6 petals and 528 Hz into 8, the ring count clamped between 3 and 16, the petal order clamped at 16, the fixed radial index (2 or 3) that ignored wavelength, the octave rule that doubled a bucket and then capped it at 16, the invented dissonant orders `(hz/7) mod 8`, and the division of every layer by the total magnitude.
@@ -102,5 +102,5 @@ Removed from the previous Mandala: the fold ladder that turned 100 Hz into 6 pet
 - Chakra names and their colors.
 - The drip’s clock, which is slower than a real ring.
 - The circular crop of a lattice. The wall condition is enforced only when a single Bessel mode fits.
-- How hard a tritone breaks symmetry. The state is the real one (unlocked, quasi-periodic). The angle and the amount of drift are chosen so the difference from a fifth is obvious in one frame.
+- How hard a tritone breaks the Physical lattice. That view stays unlocked and quasi-periodic; the stripe angle is still chosen so a fifth and a tritone differ in one frame. Mandala does not use that angle. An unlocked Mandala partial turns at its measured residual.
 - Microphone levels that have already passed the noise gate are lifted just above onset, so speech draws a pattern instead of a meniscus.

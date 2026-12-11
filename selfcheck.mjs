@@ -336,7 +336,7 @@ function measuredGaps(hz) {
   for (let i = 2; i < steps; i += 1) {
     const x = i / steps;
     const h = surfaceHeight(plan, x, 0, 0);
-    if (prev >= older && prev >= h) peaks.push((i - 1) / steps);
+    if (prev > 0.2 && prev >= older && prev >= h) peaks.push((i - 1) / steps);
     older = prev;
     prev = h;
   }
@@ -360,7 +360,7 @@ assert.equal(chant528.measure.depth, 6);
 assert.ok(chant528.measure.folds.includes(2) && chant528.measure.folds.includes(6));
 assert.ok(chant528.waves.every((wave) => wave.phase === 0));
 function fieldOf(plan) {
-  const n = 36;
+  const n = 180;
   const values = [];
   for (let y = 0; y < n; y += 1) {
     for (let x = 0; x < n; x += 1) {
@@ -384,7 +384,38 @@ function correlate(a, b) {
 }
 const sineField = fieldOf(sine528);
 const chantField = fieldOf(chant528);
-assert.ok(correlate(sineField, chantField) < 0.85, "sine and chant at 528 should differ");
+assert.ok(correlate(sineField, chantField) < 0.99, `sine vs chant ${correlate(sineField, chantField)}`);
+assert.ok(foldEnergy(chant528, 6) > 0.01, `chant fold ${foldEnergy(chant528, 6)}`);
+assert.ok(foldEnergy(sine528, 6) < 0.002, `sine fold ${foldEnergy(sine528, 6)}`);
+function angularSpread(plan) {
+  const samples = [];
+  const r = 0.55;
+  for (let i = 0; i < 64; i += 1) {
+    const th = (i / 64) * Math.PI * 2;
+    samples.push(surfaceHeight(plan, r * Math.cos(th), r * Math.sin(th), 0.4));
+  }
+  const mean = samples.reduce((sum, v) => sum + v, 0) / samples.length;
+  return samples.reduce((sum, v) => sum + (v - mean) ** 2, 0) / samples.length;
+}
+assert.ok(angularSpread(chant528) > angularSpread(sine528) * 4, "chant harmonics should break the pure rings");
+function foldEnergy(plan, fold) {
+  let c = 0;
+  let s = 0;
+  let n = 0;
+  for (let ri = 2; ri < 18; ri += 1) {
+    const r = ri / 20;
+    for (let i = 0; i < 72; i += 1) {
+      const th = (i / 72) * Math.PI * 2;
+      const h = Math.max(0, surfaceHeight(plan, r * Math.cos(th), r * Math.sin(th), 0));
+      c += h * Math.cos(fold * th);
+      s += h * Math.sin(fold * th);
+      n += 1;
+    }
+  }
+  return Math.hypot(c, s) / n;
+}
+const pair528 = planMandala([{ hz: 528, mag: 1 }, { hz: 1056, mag: 1 }], 0.6, 1, 0);
+assert.ok(foldEnergy(pair528, 2) > foldEnergy(sine528, 2) * 4, `2-fold ${foldEnergy(pair528, 2)} vs sine ${foldEnergy(sine528, 2)}`);
 const signatures = toneMarks.map((hz) => fieldOf(planMandala(sung(hz), 0.6, 1, 0.4)));
 let closest = 0;
 for (let i = 0; i < signatures.length; i += 1) {
@@ -395,9 +426,18 @@ for (let i = 0; i < signatures.length; i += 1) {
 assert.ok(closest < 0.97, `chant signatures too alike ${closest}`);
 assert.ok(correlate(signatures[1], signatures[signatures.length - 1]) < 0.5, "396 and 852 should not match");
 const driftA = planMandala(pair(2 ** (6 / 12)), 0.6, tritone, 0.2);
-const driftB = planMandala(pair(2 ** (6 / 12)), 0.6, tritone, 1.1);
-assert.ok(driftA.waves.some((wave) => !wave.phase || wave.phase !== driftB.waves.find((item) => item.hz === wave.hz)?.phase));
-assert.ok(correlate(fieldOf(driftA), fieldOf(driftB)) < 0.95);
+const turning = driftA.waves.find((wave) => wave.drift);
+assert.ok(turning && turning.beat > 1, "a tritone partial should stay unlocked");
+const driftB = planMandala(pair(2 ** (6 / 12)), 0.6, tritone, 0.2 + 0.25 / turning.beat);
+const later = driftB.waves.find((wave) => wave.hz === turning.hz);
+assert.ok(Math.abs(later.phase - turning.phase) > 1, "unlocked phase should advance at the residual");
+const driftCorr = correlate(fieldOf(driftA), fieldOf(driftB));
+assert.ok(driftCorr < 0.95, `tritone should move ${driftCorr}`);
+const held = correlate(
+  fieldOf(planMandala(sung(396), 0.6, 1, 0.2)),
+  fieldOf(planMandala(sung(396), 0.6, 1, 1.4)),
+);
+assert.ok(held > 0.999, `harmonic chant should hold ${held}`);
 
 const ears = planModes([{ hz: 200, mag: 1 }, { hz: 210, mag: 1 }], 0.6, consonance([{ hz: 200, mag: 1 }, { hz: 210, mag: 1 }]), 0.3);
 assert.equal(ears.family, "beat");

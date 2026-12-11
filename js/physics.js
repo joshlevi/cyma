@@ -261,9 +261,17 @@ function waveHeight(wave, nx, ny) {
   if (wave.family === "spectrum") {
     const radius = Math.hypot(nx, ny);
     const theta = Math.atan2(ny, nx);
-    const radial = Math.cos(wave.ka * radius);
-    const turn = wave.fold > 1 ? Math.cos(wave.fold * theta + wave.phase) : 1;
-    return wave.mag * radial * turn;
+    const phase = wave.phase || 0;
+    const radialPhase = wave.ka * radius + (wave.drift ? phase : 0);
+    const spacing = (2 * Math.PI) / Math.max(wave.ka, 1e-6);
+    const pixel = 2 / 304;
+    const target = Math.max(spacing * 0.16, pixel * 1.2);
+    const delta = Math.min(1.15, (Math.PI * target) / spacing);
+    const power = Math.log(0.5) / Math.log(Math.max(0.08, Math.cos(delta)));
+    const ridge = Math.pow(Math.max(0, Math.cos(radialPhase)), Math.min(40, Math.max(1, power)));
+    const angled = wave.fold > 1 || wave.drift;
+    const sector = angled ? Math.pow(Math.max(0, Math.cos(wave.fold * theta + phase)), 8) : 1;
+    return wave.mag * ridge * sector;
   }
   if (wave.family === "bessel") {
     const r = Math.hypot(nx, ny);

@@ -44,9 +44,11 @@ export function planMandala(peaks, amplitude, consonance, time) {
     family: "spectrum",
     hz: layer.hz,
     ka: layer.ka,
-    fold: layer.locked && layer.fold <= 1 ? 1 : layer.fold,
+    fold: layer.fold,
     mag: layer.mag,
     phase: layer.phase,
+    drift: !layer.locked,
+    beat: layer.beat,
     m: layer.fold,
   }));
   const f0Text = formatHz(f0);
@@ -57,7 +59,7 @@ export function planMandala(peaks, amplitude, consonance, time) {
     waves,
     family: "measured",
     disorder: 0,
-    beatHz,
+    beatHz: beatHz > 0.35 && beatHz < 16 ? beatHz : 0,
     caption,
     measure: {
       f0,
@@ -105,7 +107,8 @@ function layerFor(peak, f0, time) {
   const ratio = hz / f0;
   const nearest = Math.max(1, Math.round(ratio));
   const residual = Math.abs(hz - nearest * f0);
-  const harmonic = residual / f0 < 0.02;
+  const centsOff = Math.abs(1200 * Math.log2(hz / (nearest * f0)));
+  const harmonic = centsOff < 35;
   const simple = harmonic ? null : matchSimple(ratio);
   const locked = harmonic || !!simple;
   const fold = harmonic ? nearest : simple ? simple.p : nearest;

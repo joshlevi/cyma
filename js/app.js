@@ -150,7 +150,7 @@ function template() {
       <section class="tools" id="tools">
         <div class="mode-switch" role="group" aria-label="Pattern mode">
           <button type="button" id="mode-physical" aria-pressed="true">Physical</button>
-          <button type="button" id="mode-mandala" aria-pressed="false" title="Artistic figures, not a Faraday measurement">Mandala</button>
+          <button type="button" id="mode-mandala" aria-pressed="false" title="Figures drawn from the measured spectrum">Mandala</button>
         </div>
         <p class="hint" id="mode-note">Physical: Faraday waves in the dish.</p>
         <p class="hint" id="mandala-read" hidden></p>
@@ -519,6 +519,9 @@ function statusText() {
     return engine.fileName ? `Playing ${engine.fileName} on the water.` : "Reading the file on the water.";
   }
   if (source === "chant" && engine.chant) {
+    if (state.viewMode === "mandala") {
+      return `${engine.chant.name} · the readout is what the analyser measured.`;
+    }
     const sung = engine.chant.octaves
       ? ` Voiced an octave lower so it stays a voice. The water uses ${formatHz(engine.chant.hz)} Hz.`
       : "";

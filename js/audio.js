@@ -252,7 +252,7 @@ export class AudioEngine {
     this.freqDb = new Float32Array(analyser.frequencyBinCount);
     this.yinDiff = new Float32Array(2048);
     this.floorScratch = new Float32Array(1024);
-    this.peakOut = Array.from({ length: 6 }, () => ({ hz: 0, mag: 0, db: -Infinity }));
+    this.peakOut = Array.from({ length: 16 }, () => ({ hz: 0, mag: 0, db: -Infinity }));
     this.bars = new Uint8Array(40);
     this.readResult = {
       hz: 0,
