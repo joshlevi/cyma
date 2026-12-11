@@ -87,6 +87,7 @@ const state = {
   modeId: "ionian",
   rootPc: 0,
   highlightNotes: true,
+  viewMode: "physical",
 };
 
 let latched = [];
@@ -144,6 +145,7 @@ function mount() {
       silent: drive.silent,
       color: drive.color,
       beatHz: drive.beatHz,
+      style: state.viewMode,
       dt,
     });
     view = { ...drive, figure: water.label };
@@ -182,6 +184,11 @@ function template() {
         </div>
       </div>
       <section class="tools" id="tools">
+        <div class="mode-switch" role="group" aria-label="Pattern mode">
+          <button type="button" id="mode-physical" aria-pressed="true">Physical</button>
+          <button type="button" id="mode-mandala" aria-pressed="false" title="Artistic figures, not a Faraday measurement">Mandala</button>
+        </div>
+        <p class="hint" id="mode-note">Physical: Faraday waves in the dish.</p>
         <p class="status" id="status"></p>
         <div id="mic-readout" hidden>
           <p class="mic-pitch" id="mic-pitch"></p>
@@ -279,6 +286,8 @@ function bind() {
     moreOpen = !moreOpen;
     refresh();
   });
+  $("mode-physical").addEventListener("click", () => setViewMode("physical"));
+  $("mode-mandala").addEventListener("click", () => setViewMode("mandala"));
   $("snapshot").addEventListener("click", saveSnapshot);
   $("record").addEventListener("click", () => void toggleRecord());
   $("chakras").addEventListener("click", (event) => {
@@ -553,6 +562,7 @@ function renderMore() {
     refresh();
   });
   $("sens-slider").hidden = engine.source !== "mic";
+  setViewMode(state.viewMode);
 }
 
 function mountSlider(label, display, min, max, step, value, onChange) {
@@ -1258,6 +1268,7 @@ function loadState() {
     state.lfoDepth = clamp(Number(data.lfoDepth) || 0, 0, 1);
     state.leftHz = clamp(Number(data.leftHz) || 200, 40, 1000);
     state.rightHz = clamp(Number(data.rightHz) || 202, 40, 1000);
+    state.viewMode = data.viewMode === "mandala" ? "mandala" : "physical";
   } catch { /* ignore unreadable settings */ }
 }
 
@@ -1276,8 +1287,29 @@ function save() {
       lfoDepth: state.lfoDepth,
       leftHz: state.leftHz,
       rightHz: state.rightHz,
+      viewMode: state.viewMode,
     }));
   } catch { /* private mode */ }
+}
+
+function setViewMode(mode) {
+  state.viewMode = mode === "mandala" ? "mandala" : "physical";
+  const physical = $("mode-physical");
+  const mandala = $("mode-mandala");
+  const note = $("mode-note");
+  if (physical && mandala) {
+    const artistic = state.viewMode === "mandala";
+    physical.classList.toggle("is-on", !artistic);
+    mandala.classList.toggle("is-on", artistic);
+    physical.setAttribute("aria-pressed", artistic ? "false" : "true");
+    mandala.setAttribute("aria-pressed", artistic ? "true" : "false");
+    if (note) {
+      note.textContent = artistic
+        ? "Mandala: artistic figures, not a measurement."
+        : "Physical: Faraday waves in the dish.";
+    }
+  }
+  save();
 }
 
 function hzToSlider(hz) {

@@ -109,6 +109,7 @@ export function planModes(peaks, amplitude, consonance, time) {
 }
 
 export function patternLabel(plan) {
+  if (plan && plan.caption && !(plan.disorder > 0.5)) return plan.caption;
   if (!plan || plan.meniscus) return plan && plan.meniscus ? "Meniscus" : "Still";
   if (!plan.modes.length && !(plan.waves && plan.waves.length)) return "Still";
   if (plan.disorder > 0.5) return "Breaking up";
@@ -133,9 +134,11 @@ export function surfaceHeight(plan, nx, ny, time = 0) {
   const weight = plan.waves.reduce((sum, wave) => sum + wave.mag, 0) || 1;
   for (let i = 0; i < plan.waves.length; i += 1) h += waveHeight(plan.waves[i], nx, ny);
   h /= weight;
-  if (plan.family === "beat" && plan.beatHz > 0.3) {
+  if (plan.beatHz > 0.3 && (plan.family === "beat" || plan.family === "drift")) {
     const pulse = 0.5 + 0.5 * Math.sin(time * plan.beatHz * Math.PI * 2);
     h *= 0.45 + 0.55 * pulse;
+  }
+  if (plan.family === "beat" && plan.beatHz > 0.3) {
     const ka = plan.waves[0].ka;
     h += 0.22 * Math.sin(nx * ka * 0.47 + time * 1.4) * Math.cos(ny * ka * 0.13 - time * 0.6);
   }
@@ -257,7 +260,7 @@ function waveHeight(wave, nx, ny) {
   if (wave.family === "bessel") {
     const r = Math.hypot(nx, ny);
     const th = Math.atan2(ny, nx);
-    return wave.mag * besselJ(wave.m, wave.ka * Math.min(r, 1)) * Math.cos(wave.m * th + wave.phase);
+    return wave.mag * 3.4 * besselJ(wave.m, wave.ka * Math.min(r, 1)) * Math.cos(wave.m * th + wave.phase);
   }
   const c = Math.cos(wave.angle);
   const s = Math.sin(wave.angle);

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { consonance, roughness, turbulence } from "./js/consonance.js";
 import { besselJp } from "./js/bessel.js";
+import { mandalaFolds, mandalaRings, planMandala } from "./js/mandala.js";
 import { displayRings, dispersionK, micPatternLevel, planModes, responseFrequency, surfaceHeight } from "./js/physics.js";
 import { analyzeBuffer } from "./js/analyze.js";
 import { partialFrequency } from "./js/piano.js";
@@ -298,6 +299,42 @@ assert.ok(Math.abs(besselJp(low.waves[0].m, low.waves[0].ka)) < 0.04, `wall slop
 
 const same = planModes([{ hz: 220, mag: 1 }, { hz: 220, mag: 1 }], 0.6, 1, 0);
 assert.equal(same.family, "squares");
+assert.ok(mandalaRings(528) > mandalaRings(100), `rings ${mandalaRings(100)} ${mandalaRings(528)}`);
+assert.ok(mandalaFolds(528) >= mandalaFolds(100));
+const mandalaTone = planMandala([{ hz: 220, mag: 1 }], 0.6, 1, 0);
+const mandalaOctave = planMandala([{ hz: 220, mag: 1 }, { hz: 440, mag: 1 }], 0.6, octave, 0);
+const mandalaFifth = planMandala([{ hz: 220, mag: 1 }, { hz: 330, mag: 1 }], 0.6, fifth, 0.4);
+const mandalaTriad = planMandala(
+  [{ hz: 220, mag: 1 }, { hz: 275, mag: 1 }, { hz: 330, mag: 1 }],
+  0.6,
+  major,
+  0.2,
+);
+const mandalaTritoneA = planMandala(pair(2 ** (6 / 12)), 0.6, tritone, 0.15);
+const mandalaTritoneB = planMandala(pair(2 ** (6 / 12)), 0.6, tritone, 0.85);
+assert.ok(mandalaOctave.waves.some((wave) => wave.m === mandalaFolds(220) * 2), JSON.stringify(mandalaOctave.waves.map((wave) => wave.m)));
+assert.ok(mandalaFifth.waves.some((wave) => wave.m === 3) && mandalaFifth.waves.some((wave) => wave.m === 2));
+assert.ok(mandalaFifth.caption.includes("3:2"), mandalaFifth.caption);
+assert.ok(mandalaFifth.waves.every((wave) => wave.phase === 0));
+assert.equal(mandalaTriad.family, "mandala");
+assert.ok(mandalaTriad.waves.filter((wave) => wave.m > 0).length >= 3);
+assert.equal(mandalaTritoneA.family, "drift");
+assert.notEqual(mandalaTritoneA.waves[0].phase, mandalaTritoneB.waves[0].phase);
+assert.ok(mandalaRings(100) < mandalaRings(528));
+let mandalaHold = 0;
+let mandalaDrift = 0;
+for (let i = 0; i < 24; i += 1) {
+  const x = (i / 23) * 1.2 - 0.6;
+  const heldA = surfaceHeight(mandalaFifth, x, 0.15, 0.15);
+  const heldB = surfaceHeight(mandalaFifth, x, 0.15, 0.85);
+  mandalaHold += (heldA - heldB) ** 2;
+  const moveA = surfaceHeight(mandalaTritoneA, x, 0.15, 0.15);
+  const moveB = surfaceHeight(mandalaTritoneB, x, 0.15, 0.85);
+  mandalaDrift += (moveA - moveB) ** 2;
+}
+assert.ok(mandalaDrift > mandalaHold * 8, `mandala drift ${mandalaDrift} hold ${mandalaHold}`);
+assert.ok(mandalaTone.waves.some((wave) => wave.m === mandalaFolds(220)));
+
 const ears = planModes([{ hz: 200, mag: 1 }, { hz: 210, mag: 1 }], 0.6, consonance([{ hz: 200, mag: 1 }, { hz: 210, mag: 1 }]), 0.3);
 assert.equal(ears.family, "beat");
 assert.ok(Math.abs(ears.beatHz - 10) < 0.01);

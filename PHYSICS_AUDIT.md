@@ -80,6 +80,10 @@ Severity: high.
 
 Resolution of the height grid is 304 points across so that a 200 Hz square still has several pixels per cell. A 1000 Hz lattice is only a few pixels per wave. It is finer than 528 Hz and it is not aliased into a false coarse star, but it is at the edge of what this grid can show. That limit is deliberate: a phone should still be able to paint the dish every frame.
 
+## Mandala
+
+The Physical setting is the model above. Mandala is a separate, artistic generator on the same sound. A pure tone becomes a star: concentric rings whose count rises with pitch, plus a petal count that also steps up with pitch. A fifth interlaces 3-fold and 2-fold petals. An octave doubles the fold count of the lower tone. A rough spectrum uses the same partials, but the petals drift and, when the tones are close, the figure pulses at the real beat. It is not a prediction of this dish. The switch fades between the two pictures in about half a second, and a snapshot or recording keeps whichever one is on screen.
+
 ## What is still not a measurement
 
 - Chakra names and their colors.

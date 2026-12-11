@@ -1,3 +1,4 @@
+import { planMandala } from "./mandala.js";
 import { patternLabel, planModes, surfaceHeight } from "./physics.js";
 
 const SIZE = 304;
@@ -30,6 +31,7 @@ export class WaterView {
     ];
     this.nextDrop = 2.2;
     this.mix = 0;
+    this.styleMix = 0;
     this.ka = 40;
     this.gain = 1;
     this.time = 0;
@@ -76,18 +78,24 @@ export class WaterView {
     this.resize();
     const dt = Number.isFinite(input.dt) ? input.dt : 1 / 60;
     this.time += dt;
-    const plan = planModes(input.peaks, input.amp, input.consonance, this.time);
-    const driven = !input.silent && plan.waves && plan.waves.length > 0;
-    if (driven && plan.waves[0].ka) this.ka = plan.waves[0].ka;
-    this.gain = plan.gain || (driven ? 1 : 0);
+    const wantStyle = input.style === "mandala" ? 1 : 0;
+    this.styleMix += (wantStyle - this.styleMix) * (1 - Math.exp(-dt / 0.48));
+    if (this.styleMix < 0.001) this.styleMix = 0;
+    if (this.styleMix > 0.999) this.styleMix = 1;
+    const physical = planModes(input.peaks, input.amp, input.consonance, this.time);
+    const mandala = this.styleMix > 0.004 ? planMandala(input.peaks, input.amp, input.consonance, this.time) : physical;
+    const shown = this.styleMix > 0.5 ? mandala : physical;
+    const driven = !input.silent && ((physical.waves && physical.waves.length) || (mandala.waves && mandala.waves.length));
+    if (driven && shown.waves && shown.waves[0] && shown.waves[0].ka) this.ka = shown.waves[0].ka;
+    this.gain = shown.gain || (driven ? 1 : 0);
     const target = driven ? 1 : 0;
     const tau = this.ka > 200 ? 0.34 : 0.52;
     this.mix += (target - this.mix) * (1 - Math.exp(-dt / tau));
     if (this.mix < 0.001) this.mix = 0;
     if (this.mix > 0.999) this.mix = 1;
     this.advanceDrips(dt);
-    if (driven) this.computeField(plan, input);
-    this.label = this.mix < 0.35 ? "Ripples" : patternLabel(plan);
+    if (driven) this.computeField(physical, mandala, input);
+    this.label = this.mix < 0.35 ? "Ripples" : patternLabel(shown);
     this.paintBlend(input.color);
   }
 
@@ -126,16 +134,18 @@ export class WaterView {
     return h;
   }
 
-  computeField(plan, input) {
+  computeField(physical, mandala, input) {
     this.stillKey = "";
     const beat = input.beatHz > 0.35 ? Math.min(input.beatHz, 16) : 0;
     const pulse = beat ? 0.5 + 0.5 * Math.sin(this.time * beat * Math.PI * 2) : 1;
-    const turb = plan.turb || 0;
+    const turb = (this.styleMix > 0.5 ? mandala.turb : physical.turb) || 0;
     this.beatEnv = beat ? 1 - (0.18 + turb * 0.35) * (1 - pulse) : 1;
     const height = this.height;
     const rho = this.rho;
     const ang = this.ang;
     const time = this.time;
+    const mandalaAmount = this.styleMix;
+    const physicalAmount = 1 - mandalaAmount;
     for (let i = 0; i < height.length; i += 1) {
       const r = rho[i];
       if (r > 1) {
@@ -144,7 +154,10 @@ export class WaterView {
       }
       const nx = Math.cos(ang[i]) * r;
       const ny = Math.sin(ang[i]) * r;
-      height[i] = surfaceHeight(plan, nx, ny, time);
+      let h = 0;
+      if (physicalAmount > 0.004) h += physicalAmount * surfaceHeight(physical, nx, ny, time);
+      if (mandalaAmount > 0.004) h += mandalaAmount * surfaceHeight(mandala, nx, ny, time);
+      height[i] = h;
     }
   }
 

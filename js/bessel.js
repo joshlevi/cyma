@@ -4,7 +4,7 @@
  * and that single bad sample was flattening the whole pattern.
  */
 
-const ORDERS = 13;
+const ORDERS = 18;
 const X_MAX = 80;
 const STEPS = 1600;
 const DX = X_MAX / STEPS;
