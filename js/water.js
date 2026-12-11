@@ -24,12 +24,6 @@ export class WaterView {
     this.height = new Float32Array(SIZE * SIZE);
     this.rho = new Float32Array(SIZE * SIZE);
     this.ang = new Float32Array(SIZE * SIZE);
-    this.drip = new Float32Array(SIZE * SIZE);
-    this.drops = [
-      { age: 0.9, amp: 0.42 },
-    ];
-    this.nextDrop = 6.4;
-    this.reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     this.mix = 0;
     this.styleMix = 0;
     this.ka = 40;
@@ -89,55 +83,13 @@ export class WaterView {
     if (driven && shown.waves && shown.waves[0] && shown.waves[0].ka) this.ka = shown.waves[0].ka;
     this.gain = shown.gain || (driven ? 1 : 0);
     const target = driven ? 1 : 0;
-    const tau = target
-      ? (this.ka > 200 ? 0.34 : 0.52)
-      : (this.reducedMotion ? 2.6 : 1.8);
+    const tau = this.ka > 200 ? 0.34 : 0.52;
     this.mix += (target - this.mix) * (1 - Math.exp(-dt / tau));
     if (this.mix < 0.001) this.mix = 0;
     if (this.mix > 0.999) this.mix = 1;
-    this.advanceDrips(dt);
     if (driven) this.computeField(physical, mandala, input);
-    this.label = this.mix < 0.35 ? "Ripples" : patternLabel(shown);
+    this.label = this.mix < 0.35 ? "Still" : patternLabel(shown);
     this.paintBlend(input.color);
-  }
-
-  advanceDrips(dt) {
-    const calm = this.reducedMotion;
-    this.nextDrop -= dt;
-    if (this.nextDrop <= 0) {
-      this.drops.push({
-        age: 0,
-        amp: calm ? 0.16 + Math.random() * 0.08 : 0.32 + Math.random() * 0.14,
-      });
-      this.nextDrop = calm ? 8 + Math.random() * 6 : 5 + Math.random() * 4;
-    }
-    const life = calm ? 11 : 9;
-    for (let i = this.drops.length - 1; i >= 0; i -= 1) {
-      this.drops[i].age += dt;
-      if (this.drops[i].age > life) this.drops.splice(i, 1);
-    }
-  }
-
-  ripple(r) {
-    const calm = this.reducedMotion;
-    const breath = 0.86 + 0.14 * (0.5 + 0.5 * Math.sin(this.time * (calm ? 0.22 : 0.32)));
-    let h = (calm ? 0.0015 : 0.003) * Math.sin(r * 18 + this.time * 0.28) * (0.75 + 0.25 * Math.sin(this.time * 0.2));
-    const capSpeed = calm ? 0.14 : 0.26;
-    const gravSpeed = calm ? 0.06 : 0.11;
-    for (let i = 0; i < this.drops.length; i += 1) {
-      const drop = this.drops[i];
-      const age = drop.age;
-      const front = capSpeed * age;
-      const dampCap = Math.exp(-age * (calm ? 1.7 : 1.15));
-      const xc = (r - front) / 0.12;
-      h += drop.amp * 0.7 * dampCap * Math.exp(-(xc * xc) * 0.35) * Math.cos(xc * 2.2);
-      const tail = gravSpeed * age;
-      const dampGrav = Math.exp(-age * (calm ? 0.7 : 0.42));
-      const xg = (r - tail) / 0.16;
-      h += drop.amp * 0.85 * dampGrav * Math.exp(-(xg * xg) * 0.55) * Math.cos(xg * 1.15);
-      if (age < 0.5) h += drop.amp * 0.22 * (1 - age / 0.5) * Math.exp(-(r * r) / 0.01);
-    }
-    return h * breath * (calm ? 0.55 : 1);
   }
 
   computeField(physical, mandala, input) {
@@ -169,10 +121,8 @@ export class WaterView {
 
   paintBlend(color) {
     const mix = this.mix;
-    const drip = this.drip;
     const rho = this.rho;
     const height = this.height;
-    for (let i = 0; i < drip.length; i += 1) drip[i] = rho[i] > 1 ? 0 : this.ripple(rho[i]);
     const data = this.image.data;
     const env = this.beatEnv || 1;
     const gain = this.gain || 1;
@@ -188,11 +138,12 @@ export class WaterView {
       }
       const y = Math.floor(i / SIZE);
       const x = i - y * SIZE;
-      const h = drip[i] * (1 - mix) + height[i] * mix;
-      const left = x > 0 ? drip[i - 1] * (1 - mix) + height[i - 1] * mix : h;
-      const right = x + 1 < SIZE ? drip[i + 1] * (1 - mix) + height[i + 1] * mix : h;
-      const up = y > 0 ? drip[i - SIZE] * (1 - mix) + height[i - SIZE] * mix : h;
-      const down = y + 1 < SIZE ? drip[i + SIZE] * (1 - mix) + height[i + SIZE] * mix : h;
+      const here = meniscus(r) * (1 - mix) + height[i] * mix;
+      const left = x > 0 ? meniscus(rho[i - 1]) * (1 - mix) + height[i - 1] * mix : here;
+      const right = x + 1 < SIZE ? meniscus(rho[i + 1]) * (1 - mix) + height[i + 1] * mix : here;
+      const up = y > 0 ? meniscus(rho[i - SIZE]) * (1 - mix) + height[i - SIZE] * mix : here;
+      const down = y + 1 < SIZE ? meniscus(rho[i + SIZE]) * (1 - mix) + height[i + SIZE] * mix : here;
+      const h = here;
       const hx = (right - left) * 0.5;
       const hy = (down - up) * 0.5;
       const slope = Math.min(1, Math.hypot(hx, hy) * 3.2);
@@ -242,6 +193,11 @@ export class WaterView {
     ctx.lineWidth = 1.75;
     ctx.stroke();
   }
+}
+
+function meniscus(r) {
+  if (r > 1) return 0;
+  return 0.03 * r * r;
 }
 
 function byte(v) {
