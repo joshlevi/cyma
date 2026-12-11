@@ -26,10 +26,10 @@ export class WaterView {
     this.ang = new Float32Array(SIZE * SIZE);
     this.drip = new Float32Array(SIZE * SIZE);
     this.drops = [
-      { age: 0.72, amp: 0.9, speed: 0.26, width: 0.04 },
-      { age: 1.9, amp: 0.4, speed: 0.24, width: 0.05 },
+      { age: 0.9, amp: 0.42 },
     ];
-    this.nextDrop = 2.2;
+    this.nextDrop = 6.4;
+    this.reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     this.mix = 0;
     this.styleMix = 0;
     this.ka = 40;
@@ -89,7 +89,9 @@ export class WaterView {
     if (driven && shown.waves && shown.waves[0] && shown.waves[0].ka) this.ka = shown.waves[0].ka;
     this.gain = shown.gain || (driven ? 1 : 0);
     const target = driven ? 1 : 0;
-    const tau = this.ka > 200 ? 0.34 : 0.52;
+    const tau = target
+      ? (this.ka > 200 ? 0.34 : 0.52)
+      : (this.reducedMotion ? 2.6 : 1.8);
     this.mix += (target - this.mix) * (1 - Math.exp(-dt / tau));
     if (this.mix < 0.001) this.mix = 0;
     if (this.mix > 0.999) this.mix = 1;
@@ -100,38 +102,42 @@ export class WaterView {
   }
 
   advanceDrips(dt) {
+    const calm = this.reducedMotion;
     this.nextDrop -= dt;
     if (this.nextDrop <= 0) {
       this.drops.push({
         age: 0,
-        amp: 0.65 + Math.random() * 0.3,
-        speed: 0.22 + Math.random() * 0.08,
-        width: 0.035 + Math.random() * 0.015,
+        amp: calm ? 0.16 + Math.random() * 0.08 : 0.32 + Math.random() * 0.14,
       });
-      this.nextDrop = 2.4 + Math.random() * 1.8;
+      this.nextDrop = calm ? 8 + Math.random() * 6 : 5 + Math.random() * 4;
     }
+    const life = calm ? 11 : 9;
     for (let i = this.drops.length - 1; i >= 0; i -= 1) {
       this.drops[i].age += dt;
-      if (this.drops[i].age > 4.8) this.drops.splice(i, 1);
+      if (this.drops[i].age > life) this.drops.splice(i, 1);
     }
   }
 
   ripple(r) {
-    let h = 0.01 * Math.sin(r * 28 + this.time * 0.7) * (0.6 + 0.4 * Math.sin(this.time * 0.45));
+    const calm = this.reducedMotion;
+    const breath = 0.86 + 0.14 * (0.5 + 0.5 * Math.sin(this.time * (calm ? 0.22 : 0.32)));
+    let h = (calm ? 0.0015 : 0.003) * Math.sin(r * 18 + this.time * 0.28) * (0.75 + 0.25 * Math.sin(this.time * 0.2));
+    const capSpeed = calm ? 0.14 : 0.26;
+    const gravSpeed = calm ? 0.06 : 0.11;
     for (let i = 0; i < this.drops.length; i += 1) {
       const drop = this.drops[i];
       const age = drop.age;
-      const front = 0.62 * age;
-      const dampCap = Math.exp(-age * 0.85);
-      const xc = (r - front) / 0.07;
-      h += drop.amp * 1.15 * dampCap * Math.exp(-(xc * xc) * 0.22) * Math.cos(xc * 5.2);
-      const tail = 0.28 * age;
-      const dampGrav = Math.exp(-age * 0.32);
-      const xg = (r - tail) / 0.11;
-      h += drop.amp * 0.95 * dampGrav * Math.exp(-(xg * xg) * 0.45) * Math.cos(xg * 2.1);
-      if (age < 0.16) h += drop.amp * (1 - age / 0.16) * Math.exp(-(r * r) / 0.003);
+      const front = capSpeed * age;
+      const dampCap = Math.exp(-age * (calm ? 1.7 : 1.15));
+      const xc = (r - front) / 0.12;
+      h += drop.amp * 0.7 * dampCap * Math.exp(-(xc * xc) * 0.35) * Math.cos(xc * 2.2);
+      const tail = gravSpeed * age;
+      const dampGrav = Math.exp(-age * (calm ? 0.7 : 0.42));
+      const xg = (r - tail) / 0.16;
+      h += drop.amp * 0.85 * dampGrav * Math.exp(-(xg * xg) * 0.55) * Math.cos(xg * 1.15);
+      if (age < 0.5) h += drop.amp * 0.22 * (1 - age / 0.5) * Math.exp(-(r * r) / 0.01);
     }
-    return h;
+    return h * breath * (calm ? 0.55 : 1);
   }
 
   computeField(physical, mandala, input) {
@@ -195,9 +201,10 @@ export class WaterView {
       const nzL = 1;
       const inv = 1 / Math.hypot(nxL, nyL, nzL);
       const light = Math.max(0, (nxL * 0.4 + nyL * -0.2 + nzL * 0.9) * inv);
-      const spec = (light ** 14) * (0.35 + slope);
-      const crest = Math.pow(Math.min(1, Math.max(0, h) / 1.55), 0.58);
-      const lit = Math.min(1, crest * 0.92 + spec * 0.55) * (mix > 0.2 ? env : 1) * (0.55 + 0.45 * gain);
+      const spec = (light ** 14) * (0.35 + slope) * (0.06 + 0.94 * mix);
+      const crest = Math.pow(Math.min(1, Math.max(0, h) / (mix > 0.45 ? 1.55 : 0.42)), mix > 0.45 ? 0.58 : 0.85);
+      const idleDim = 0.52 + 0.48 * mix;
+      const lit = Math.min(1, crest * 0.92 + spec * 0.55) * (mix > 0.2 ? env : 1) * (0.55 + 0.45 * gain) * idleDim;
       const cr = color.r * mix + 176 * (1 - mix);
       const cg = color.g * mix + 198 * (1 - mix);
       const cb = color.b * mix + 206 * (1 - mix);
