@@ -1,0 +1,140 @@
+@import url("https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,560;9..144,650&family=Outfit:wght@400;500;600&display=swap");
+
+:root {
+  --bg: #070605;
+  --surface: #14110e;
+  --fg: #f3efe6;
+  --muted: #9a9286;
+  --gold: #e0b15a;
+  --line: #2c261f;
+  --display: "Fraunces", "Liberation Serif", "Times New Roman", serif;
+  --sans: "Outfit", "Liberation Sans", sans-serif;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+}
+
+body {
+  font-family: var(--sans);
+  -webkit-font-smoothing: antialiased;
+  padding: 20px 16px 48px;
+  max-width: 880px;
+  margin: 0 auto;
+}
+
+a { color: inherit; }
+
+.top {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-bottom: 22px;
+}
+
+.back {
+  color: var(--muted);
+  text-decoration: none;
+  font-size: 14px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+}
+
+h1 {
+  margin: 0;
+  font-family: var(--display);
+  font-weight: 650;
+  font-size: 2rem;
+  letter-spacing: -0.02em;
+}
+
+.top p {
+  margin: 6px 0 0;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.card {
+  display: grid;
+  gap: 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  overflow: hidden;
+}
+
+.shot {
+  display: block;
+  background: #000;
+}
+
+.shot img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  object-position: top center;
+}
+
+.copy { padding: 0 16px 16px; }
+
+.kicker {
+  margin: 0 0 6px;
+  color: var(--gold);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.kicker span { color: var(--muted); letter-spacing: 0.04em; }
+
+h2 {
+  margin: 0 0 8px;
+  font-family: var(--display);
+  font-size: 1.45rem;
+  font-weight: 650;
+}
+
+.copy p:last-of-type {
+  margin: 0 0 14px;
+  color: var(--fg);
+  line-height: 1.5;
+}
+
+.open {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 999px;
+  background: var(--gold);
+  color: #1a140c;
+  font-weight: 600;
+  text-decoration: none;
+  touch-action: manipulation;
+}
+
+@media (min-width: 720px) {
+  .card {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+    align-items: center;
+  }
+
+  .copy { padding: 18px 18px 18px 0; }
+
+  .shot img { aspect-ratio: 4 / 3; height: 100%; }
+}
