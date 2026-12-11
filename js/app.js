@@ -540,7 +540,7 @@ function statusText() {
     if (view.layer) return `${view.layer} · ${formatHz(view.hz)} Hz`;
     return "The water follows the tone.";
   }
-  return "Quiet. Drops cross the water until there is sound.";
+  return "Quiet. The water rests until there is sound.";
 }
 
 function sampleDrive() {
