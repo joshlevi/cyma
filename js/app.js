@@ -206,7 +206,7 @@ function template() {
           <label class="slider" id="left-slider">Left ear</label>
           <label class="slider" id="right-slider">Right ear</label>
           <p class="beat-read" id="beat-read"></p>
-          <p class="hint">Separate tones in the left and right ears. Headphones.</p>
+          <p class="hint">Headphones. Both tones drive the dish, so the water shows the acoustic beat.</p>
         </div>
         <div class="row row-2" id="capture">
           <button type="button" class="pill" id="snapshot" aria-label="Save a PNG snapshot">Snapshot</button>
@@ -823,7 +823,7 @@ function sampleDrive() {
       beatHz = beatingHz(peaks);
     }
     const sensed = reading ? Math.min(1, reading.amp * 2.6) : 0;
-    amp = funds.length ? Math.max(sensed, 0.48) : 0;
+    amp = funds.length ? faradayAmp(sensed, 0.48) : 0;
   } else if (source === "tone") {
     if (binauralOnly) {
       const pair = [
@@ -848,7 +848,7 @@ function sampleDrive() {
       }
     }
     const sensed = reading ? Math.min(1, reading.amp * 2.6) : 0;
-    amp = state.volume > 0.02 ? Math.max(sensed, 0.42) : 0;
+    amp = state.volume > 0.02 ? faradayAmp(sensed, 0.42) : 0;
   } else if (source === "mic" && reading) {
     const sensed = reading.rms * (state.sensitivity / 1.8);
     const drive = dbToDrive(20 * Math.log10(Math.max(sensed, 1e-8)));
@@ -963,6 +963,12 @@ function clusterBeat(peaks) {
   freqs.sort((a, b) => a - b);
   if (freqs[freqs.length - 1] / freqs[0] < 1.12) return freqs[freqs.length - 1] - freqs[0];
   return 0;
+}
+
+/** Default listening level stays just above onset. Full volume reaches disorder. */
+function faradayAmp(sensed, floor) {
+  const hot = Math.max(sensed, floor);
+  return Math.min(1, hot * (0.42 + state.volume * 0.85));
 }
 
 function qualityOf(hz, score, silent) {

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { consonance, roughness, turbulence } from "./js/consonance.js";
-import { displayRings, dispersionK, micPatternLevel, planModes } from "./js/physics.js";
+import { besselJp } from "./js/bessel.js";
+import { displayRings, dispersionK, micPatternLevel, planModes, responseFrequency, surfaceHeight } from "./js/physics.js";
 import { analyzeBuffer } from "./js/analyze.js";
 import { partialFrequency } from "./js/piano.js";
 import { chooseFundamental, collectPeaks, magnitudeDb, noiseFloor, yinPitch } from "./js/pitch.js";
@@ -166,11 +167,162 @@ for (let i = 0; i < pitchN; i += 1) hiss[i] = Math.random() * 2 - 1;
 const hissYin = yinPitch(hiss, rate, pitchDiff, pitchN - 2048, 2048);
 assert.equal(hissYin.hz, 0);
 
+const driveCounts = [50, 100, 200, 432, 528, 1000].map((hz) => displayRings(responseFrequency(hz)));
+for (let i = 1; i < driveCounts.length; i += 1) {
+  assert.ok(driveCounts[i] > driveCounts[i - 1], `rings ${driveCounts}`);
+}
+
+function crestPeriod(hz) {
+  const plan = planModes([{ hz, mag: 1 }], 0.6, 1, 0);
+  const ka = plan.waves[0].ka;
+  const expected = (2 * Math.PI) / ka;
+  const steps = 6000;
+  const peaks = [];
+  let older = surfaceHeight(plan, 0, 0, 0);
+  let prev = surfaceHeight(plan, 1 / steps, 0, 0);
+  for (let i = 2; i < steps; i += 1) {
+    const x = i / steps;
+    const h = surfaceHeight(plan, x, 0, 0);
+    if (prev >= older && prev >= h) peaks.push((i - 1) / steps);
+    older = prev;
+    prev = h;
+  }
+  const gaps = [];
+  for (let i = 1; i < peaks.length; i += 1) gaps.push(peaks[i] - peaks[i - 1]);
+  gaps.sort((a, b) => a - b);
+  const mid = gaps[Math.floor(gaps.length / 2)] || 0;
+  return { mid, expected, ratio: mid / expected, family: plan.family, waves: plan.modes[0].rings };
+}
+
+for (const hz of [50, 100, 200, 432, 528, 1000]) {
+  const measured = crestPeriod(hz);
+  assert.equal(measured.family, "squares", `${hz} ${measured.family}`);
+  assert.ok(Math.abs(measured.ratio - 1) < 0.08, `${hz} spacing ${JSON.stringify(measured)}`);
+}
+
+function symmetry(peaks, score, time) {
+  const plan = planModes(peaks, 0.6, score, time);
+  const turns = [90, 60];
+  let best = 0;
+  for (const deg of turns) {
+    const a = (deg * Math.PI) / 180;
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    let xy = 0;
+    let xx = 0;
+    let yy = 0;
+    const n = 36;
+    for (let y = 0; y < n; y += 1) {
+      for (let x = 0; x < n; x += 1) {
+        const nx = ((x + 0.5) / n) * 1.6 - 0.8;
+        const ny = ((y + 0.5) / n) * 1.6 - 0.8;
+        const h = surfaceHeight(plan, nx, ny, time);
+        const xr = c * nx - s * ny;
+        const yr = s * nx + c * ny;
+        const h2 = surfaceHeight(plan, xr, yr, time);
+        xy += h * h2;
+        xx += h * h;
+        yy += h2 * h2;
+      }
+    }
+    const corr = xy / Math.sqrt(xx * yy);
+    if (corr > best) best = corr;
+  }
+  return best;
+}
+
+const root = 220;
+const pair = (ratio) => [{ hz: root, mag: 1 }, { hz: root * ratio, mag: 1 }];
+const fifthSym = symmetry(pair(3 / 2), fifth, 0.4);
+const fourthSym = symmetry(pair(4 / 3), fourth, 0.4);
+const thirdSym = symmetry(pair(5 / 4), third, 0.4);
+const octaveSym = symmetry(pair(2), octave, 0.4);
+const pureSym = symmetry([{ hz: 528, mag: 1 }], 1, 0.4);
+const triSym = symmetry(pair(2 ** (6 / 12)), tritone, 0.4);
+const secondSym = symmetry(pair(2 ** (1 / 12)), semitone, 0.4);
+const triadSym = symmetry(
+  [{ hz: root, mag: 1 }, { hz: root * 5 / 4, mag: 1 }, { hz: root * 3 / 2, mag: 1 }],
+  major,
+  0.4,
+);
+const clusterSym = symmetry(
+  [
+    { hz: root, mag: 1 },
+    { hz: root * 1.07, mag: 0.8 },
+    { hz: root * 1.41, mag: 0.7 },
+    { hz: root * 1.73, mag: 0.6 },
+  ],
+  0.05,
+  0.4,
+);
+assert.ok(pureSym > 0.9, `pure ${pureSym}`);
+assert.ok(fifthSym > 0.88, `fifth sym ${fifthSym}`);
+assert.ok(fourthSym > 0.88, `fourth sym ${fourthSym}`);
+assert.ok(thirdSym > 0.85, `third sym ${thirdSym}`);
+assert.ok(octaveSym > 0.85, `octave sym ${octaveSym}`);
+assert.ok(triadSym > 0.85, `triad sym ${triadSym}`);
+assert.ok(triSym < 0.55, `tritone sym ${triSym}`);
+assert.ok(secondSym < fifthSym - 0.12, `m2 ${secondSym} fifth ${fifthSym}`);
+assert.ok(clusterSym < 0.55, `cluster ${clusterSym}`);
+
+const triEarly = planModes(pair(2 ** (6 / 12)), 0.6, tritone, 0.2);
+const triLate = planModes(pair(2 ** (6 / 12)), 0.6, tritone, 0.9);
+let drift = 0;
+let hold = 0;
+const fifthPlanA = planModes(pair(3 / 2), 0.6, fifth, 0.2);
+const fifthPlanB = planModes(pair(3 / 2), 0.6, fifth, 0.9);
+for (let i = 0; i < 40; i += 1) {
+  const x = (i / 39) * 1.4 - 0.7;
+  const a = surfaceHeight(triEarly, x, 0.2, 0.2);
+  const b = surfaceHeight(triLate, x, 0.2, 0.9);
+  drift += (a - b) ** 2;
+  const c = surfaceHeight(fifthPlanA, x, 0.2, 0.2);
+  const d = surfaceHeight(fifthPlanB, x, 0.2, 0.9);
+  hold += (c - d) ** 2;
+}
+assert.ok(drift > hold * 8, `drift ${drift} hold ${hold}`);
+
+const below = planModes([{ hz: 440, mag: 1 }], 0.08, 1, 0);
+const above = planModes([{ hz: 440, mag: 1 }], 0.6, 1, 0);
+const loud = planModes([{ hz: 440, mag: 1 }], 0.97, 1, 0);
+assert.equal(below.faraday, false);
+assert.equal(below.meniscus, true);
+assert.equal(above.faraday, true);
+assert.ok(above.disorder === 0, `disorder ${above.disorder}`);
+assert.ok(loud.disorder > 0.6, `loud ${loud.disorder}`);
+assert.ok(Math.abs(surfaceHeight(below, 0.2, 0, 0)) < Math.abs(surfaceHeight(above, 0.2, 0, 0)) * 0.5);
+
+const low = planModes([{ hz: 8, mag: 1 }], 0.6, 1, 0);
+assert.equal(low.family, "bessel");
+assert.ok(Math.abs(besselJp(low.waves[0].m, low.waves[0].ka)) < 0.04, `wall slope ${besselJp(low.waves[0].m, low.waves[0].ka)}`);
+
+const same = planModes([{ hz: 220, mag: 1 }, { hz: 220, mag: 1 }], 0.6, 1, 0);
+assert.equal(same.family, "squares");
+const ears = planModes([{ hz: 200, mag: 1 }, { hz: 210, mag: 1 }], 0.6, consonance([{ hz: 200, mag: 1 }, { hz: 210, mag: 1 }]), 0.3);
+assert.equal(ears.family, "beat");
+assert.ok(Math.abs(ears.beatHz - 10) < 0.01);
+
 console.log("selfcheck ok", {
   pitchErrors,
   fifth: fifth.toFixed(3),
   tritone: tritone.toFixed(3),
   semitone: semitone.toFixed(3),
   rings: [4, 20, 100, 264, 500].map((f) => [f, displayRings(f).toFixed(2)]),
+  drives: [50, 100, 200, 432, 528, 1000].map((hz, i) => [hz, driveCounts[i].toFixed(2)]),
+  symmetry: {
+    pure: pureSym.toFixed(3),
+    fifth: fifthSym.toFixed(3),
+    fourth: fourthSym.toFixed(3),
+    third: thirdSym.toFixed(3),
+    octave: octaveSym.toFixed(3),
+    triad: triadSym.toFixed(3),
+    tritone: triSym.toFixed(3),
+    minor2: secondSym.toFixed(3),
+    cluster: clusterSym.toFixed(3),
+  },
+  spacing: [50, 100, 200, 432, 528, 1000].map((hz) => {
+    const m = crestPeriod(hz);
+    return [hz, m.ratio.toFixed(3), m.waves.toFixed(1)];
+  }),
   alpha: summary.modulation,
 });

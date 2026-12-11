@@ -42,6 +42,13 @@ export function besselZero(m, s) {
   return Math.PI * (s + 0.5 * m - 0.25);
 }
 
+/** J'_m(x). Order 0 is −J_1. */
+export function besselJp(order, x) {
+  const m = order < 0 ? 0 : order | 0;
+  if (m === 0) return -besselJ(1, x);
+  return 0.5 * (besselJ(m - 1, x) - besselJ(m + 1, x));
+}
+
 function besselColumn(x, maxOrder) {
   const m = Math.max(maxOrder + 12, Math.ceil(x) + 24);
   const acc = new Float64Array(m + 2);
