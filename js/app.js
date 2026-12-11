@@ -1,19 +1,6 @@
-import { analyzeBuffer, formatSummary } from "./analyze.js";
 import { AudioEngine, partialsFor } from "./audio.js";
 import { beatingHz, consonance } from "./consonance.js";
-import {
-  CHORD_QUALITIES,
-  CHURCH_MODES,
-  diatonicChords,
-  diatonicVoicing,
-  inScale,
-  modeById,
-  noteLabel,
-  pitchClass,
-  qualityById,
-  voicingFromKey,
-  beatBand,
-} from "./harmony.js";
+import { beatBand } from "./harmony.js";
 import { dbToDrive } from "./pitch.js";
 import { micPatternLevel } from "./physics.js";
 import { WaterView } from "./water.js";
@@ -48,23 +35,6 @@ const WAVES = [
   { id: "sawtooth", label: "Saw" },
   { id: "square", label: "Square" },
 ];
-const WHITES = [
-  { semi: 0, name: "C" },
-  { semi: 2, name: "D" },
-  { semi: 4, name: "E" },
-  { semi: 5, name: "F" },
-  { semi: 7, name: "G" },
-  { semi: 9, name: "A" },
-  { semi: 11, name: "B" },
-  { semi: 12, name: "C" },
-];
-const BLACKS = [
-  { semi: 1, name: "C#", after: 0 },
-  { semi: 3, name: "D#", after: 1 },
-  { semi: 6, name: "F#", after: 3 },
-  { semi: 8, name: "G#", after: 4 },
-  { semi: 10, name: "A#", after: 5 },
-];
 const NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 const QUIET = { r: 214, g: 178, b: 92 };
 
@@ -74,7 +44,6 @@ const state = {
   volume: 0.4,
   tuning: 432,
   sensitivity: 1.8,
-  octave: 0,
   binauralOn: false,
   leftHz: 200,
   rightHz: 202,
@@ -83,25 +52,17 @@ const state = {
   lfoRate: 0.35,
   lfoDepth: 0,
   preset: null,
-  harmony: "single",
-  modeId: "ionian",
-  rootPc: 0,
-  highlightNotes: true,
   viewMode: "physical",
 };
 
-let latched = [];
-let latchedId = "";
 const micHold = Array.from({ length: 6 }, () => ({ hz: 0, mag: 0, db: -99 }));
 let micHoldCount = 0;
 let micHoldHz = 0;
 let micEnv = 0;
 
 const engine = new AudioEngine();
-const held = new Map();
 let water = null;
 let full = false;
-let keysOpen = false;
 let moreOpen = false;
 let error = "";
 let analysisToken = 0;
@@ -196,11 +157,13 @@ function template() {
           <canvas id="mic-spectrum" width="640" height="42" aria-hidden="true"></canvas>
         </div>
         <div class="chakras" id="chakras"></div>
-        <div class="row row-5" id="sources">
+        <div class="row row-4" id="sources">
           <button type="button" class="pill" id="mic" aria-label="Microphone">${icon("mic")} Mic</button>
           <button type="button" class="pill" id="tone" aria-label="Tone">Tone</button>
-          <button type="button" class="pill" id="examine" aria-label="Examine an audio file" title="Decode a file, summarize the signal, and play it on the water">Examine</button>
-          <button type="button" class="pill" id="keys" aria-label="Keyboard">${icon("keys")}</button>
+          <label class="pill file-pick" id="examine">
+            Choose File
+            <input id="file" type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.flac" />
+          </label>
           <button type="button" class="pill" id="more" aria-label="More controls">${icon("chevron")}</button>
         </div>
         <div class="meter" aria-hidden="true"><span id="meter"></span></div>
@@ -219,22 +182,8 @@ function template() {
           <button type="button" class="pill" id="snapshot" aria-label="Save a PNG snapshot">Snapshot</button>
           <button type="button" class="pill" id="record" aria-label="Record video" aria-pressed="false">${icon("dot")} Record</button>
         </div>
-        <section class="analysis" id="analysis" hidden>
-          <h2>Signal summary</h2>
-          <p class="file-name" id="analysis-file"></p>
-          <dl>
-            <div><dt>Dominant frequencies</dt><dd id="an-dom">—</dd></div>
-            <div><dt>Spectral centroid</dt><dd id="an-cent">—</dd></div>
-            <div><dt>Harmonic content</dt><dd id="an-harm">—</dd></div>
-            <div><dt>Loudness</dt><dd id="an-loud">—</dd></div>
-            <div><dt>Amplitude modulation</dt><dd id="an-mod">—</dd></div>
-          </dl>
-          <p class="note">These figures describe the signal — its frequencies, spectrum, loudness, and amplitude changes. They are not a medical reading.</p>
-        </section>
-        <div class="panel" id="keyboard" hidden></div>
         <div class="panel" id="more-panel" hidden></div>
       </section>
-      <input id="file" type="file" accept="audio/*,.mp3,.wav,.m4a,.ogg,.flac,.aac" hidden />
     </div>
   `;
 }
@@ -255,7 +204,6 @@ function bind() {
       <small>${p.use}</small>
     </button>
   `).join("");
-  renderKeyboard();
   renderMore();
 
   $("stop").addEventListener("click", stopAll);
@@ -265,22 +213,16 @@ function bind() {
   $("mic").addEventListener("click", () => void toggleMic());
   $("stage-mic").addEventListener("click", () => void toggleMic());
   $("tone").addEventListener("click", () => {
-    clearHeld();
     error = "";
     state.preset = matchedPreset();
     pushAudio();
     engine.playTone();
     refresh();
   });
-  $("examine").addEventListener("click", () => $("file").click());
   $("file").addEventListener("change", () => {
     const file = $("file").files && $("file").files[0];
     $("file").value = "";
     if (file) void examine(file);
-  });
-  $("keys").addEventListener("click", () => {
-    keysOpen = !keysOpen;
-    refresh();
   });
   $("more").addEventListener("click", () => {
     moreOpen = !moreOpen;
@@ -320,183 +262,15 @@ function bind() {
   $("binaural-toggle").addEventListener("click", () => {
     state.binauralOn = !state.binauralOn;
     state.preset = matchedPreset();
-    clearHeld();
     pushAudio();
     if (state.binauralOn) engine.playTone();
     refresh();
-  });
-  const shell = $("shell");
-  shell.addEventListener("dragover", (event) => event.preventDefault());
-  shell.addEventListener("drop", (event) => {
-    event.preventDefault();
-    const file = event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files[0];
-    if (file) void examine(file);
   });
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && full) setFull(false);
   });
 }
 
-function renderKeyboard() {
-  const panel = $("keyboard");
-  const low = noteHz(0);
-  const high = noteHz(12);
-  panel.innerHTML = `
-    <div class="key-head">
-      <div>
-        <p class="group-label" style="margin:0">Keyboard · C${4 + state.octave}–C${5 + state.octave}</p>
-        <p class="hint" id="harmony-caption" style="margin:0">C ${formatHz(low)} Hz · C ${formatHz(high)} Hz</p>
-      </div>
-      <div style="display:flex;gap:4px">
-        <button type="button" class="oct" id="oct-down" aria-label="Octave down">−</button>
-        <button type="button" class="oct" id="oct-up" aria-label="Octave up">+</button>
-      </div>
-    </div>
-    <div>
-      <p class="group-label">Chord</p>
-      <div class="harmony" id="qualities"></div>
-    </div>
-    <div>
-      <p class="group-label">Church modes</p>
-      <div class="harmony" id="modes"></div>
-    </div>
-    <div id="mode-tools">
-      <p class="group-label">Root</p>
-      <div class="harmony" id="roots"></div>
-      <p class="group-label">Diatonic chords</p>
-      <div class="harmony" id="diatonic"></div>
-    </div>
-    <label class="highlight-toggle"><input id="highlight-notes" type="checkbox" /> Highlight chord notes</label>
-    <div class="piano" id="piano"></div>
-  `;
-  $("qualities").innerHTML = CHORD_QUALITIES.map((item) => chordButton(item.id, item.name, item.subtitle, "data-quality")).join("");
-  $("modes").innerHTML = CHURCH_MODES.map((item) => chordButton(item.id, item.name, item.subtitle, "data-mode")).join("");
-  $("roots").innerHTML = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"].map((name, index) => `
-    <button type="button" class="pill root-pill" data-root="${index}">${name}</button>
-  `).join("");
-  $("qualities").addEventListener("click", (event) => {
-    const button = event.target.closest("[data-quality]");
-    if (!button) return;
-    state.harmony = button.dataset.quality;
-    releaseLatched();
-    paintKeys();
-    refresh();
-  });
-  $("modes").addEventListener("click", (event) => {
-    const button = event.target.closest("[data-mode]");
-    if (!button) return;
-    state.harmony = "mode";
-    state.modeId = button.dataset.mode;
-    releaseLatched();
-    paintKeys();
-    refresh();
-  });
-  $("roots").addEventListener("click", (event) => {
-    const button = event.target.closest("[data-root]");
-    if (!button) return;
-    state.rootPc = Number(button.dataset.root);
-    releaseLatched();
-    paintKeys();
-  });
-  $("diatonic").addEventListener("click", (event) => {
-    const button = event.target.closest("[data-degree]");
-    if (!button) return;
-    toggleDiatonic(Number(button.dataset.degree));
-  });
-  $("highlight-notes").checked = state.highlightNotes;
-  $("highlight-notes").addEventListener("change", () => {
-    state.highlightNotes = $("highlight-notes").checked;
-    paintKeys();
-  });
-  const piano = $("piano");
-  for (const key of WHITES) piano.appendChild(makeKey("white-key", key.semi, key.name));
-  for (const key of BLACKS) {
-    const button = makeKey("black-key", key.semi, key.name);
-    button.style.left = `calc(${((key.after + 1) / 8) * 100}% - 0.68rem)`;
-    piano.appendChild(button);
-  }
-  $("oct-down").disabled = state.octave === -1;
-  $("oct-up").disabled = state.octave === 1;
-  $("oct-down").addEventListener("click", () => shiftOctave(-1));
-  $("oct-up").addEventListener("click", () => shiftOctave(1));
-  paintKeys();
-}
-
-function chordButton(id, name, subtitle, attr) {
-  return `<button type="button" class="preset" ${attr}="${id}"><strong>${name}</strong><small>${subtitle}</small></button>`;
-}
-
-function makeKey(className, semi, name) {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = className;
-  button.dataset.semi = String(semi);
-  button.setAttribute("aria-label", `${name} ${formatHz(noteHz(semi))} Hz`);
-  button.innerHTML = `<span>${name}</span><span>${formatHz(noteHz(semi))}</span>`;
-  button.addEventListener("pointerdown", (event) => {
-    event.preventDefault();
-    const tones = tonesForKey(semi);
-    if (!tones) return;
-    try { button.setPointerCapture(event.pointerId); } catch { /* pointer already released */ }
-    held.set(event.pointerId, tones);
-    for (const tone of tones) engine.noteOn(noteHz(tone));
-    error = "";
-    paintKeys();
-    refresh();
-  });
-  const release = (event) => {
-    const tones = held.get(event.pointerId);
-    if (!tones) return;
-    held.delete(event.pointerId);
-    for (const tone of tones) engine.noteOff(noteHz(tone));
-    paintKeys();
-    refresh();
-  };
-  button.addEventListener("pointerup", release);
-  button.addEventListener("pointercancel", release);
-  return button;
-}
-
-function tonesForKey(semi) {
-  if (state.harmony === "mode") {
-    const mode = modeById(state.modeId);
-    if (!mode || !inScale(semi, mode, state.rootPc)) return null;
-    return [semi];
-  }
-  return voicingFromKey(semi, state.harmony);
-}
-
-function toggleDiatonic(degree) {
-  const mode = modeById(state.modeId);
-  if (!mode) return;
-  const id = `${state.modeId}-${state.rootPc}-${degree}`;
-  if (latchedId === id) {
-    releaseLatched();
-    paintKeys();
-    return;
-  }
-  releaseLatched();
-  const chord = diatonicChords(mode, state.rootPc)[degree];
-  latched = diatonicVoicing(chord, 0);
-  latchedId = id;
-  for (const semi of latched) engine.noteOn(noteHz(semi));
-  error = "";
-  paintKeys();
-  refresh();
-}
-
-function releaseHeld() {
-  for (const tones of held.values()) {
-    for (const semi of tones) engine.noteOff(noteHz(semi));
-  }
-  held.clear();
-}
-
-function releaseLatched() {
-  for (const semi of latched) engine.noteOff(noteHz(semi));
-  latched = [];
-  latchedId = "";
-}
 
 function renderMore() {
   const panel = $("more-panel");
@@ -555,10 +329,7 @@ function renderMore() {
     const button = event.target.closest("[data-tuning]");
     if (!button) return;
     state.tuning = Number(button.dataset.tuning);
-    releaseHeld();
-    releaseLatched();
     save();
-    renderKeyboard();
     refresh();
   });
   $("sens-slider").hidden = engine.source !== "mic";
@@ -589,12 +360,10 @@ function refresh() {
   $("stop").classList.toggle("is-on", playing);
   $("mic").classList.toggle("is-on", source === "mic");
   $("stage-mic").classList.toggle("is-on", source === "mic");
-  $("tone").classList.toggle("is-on", source === "tone" && held.size === 0);
+  $("tone").classList.toggle("is-on", source === "tone");
   $("examine").classList.toggle("is-on", source === "file");
-  $("keys").classList.toggle("is-on", keysOpen);
   $("more").classList.toggle("is-on", moreOpen);
   $("more").classList.toggle("is-open", moreOpen);
-  $("keyboard").hidden = !keysOpen;
   $("more-panel").hidden = !moreOpen;
   $("stage-bar").hidden = !full;
   $("tools").hidden = full;
@@ -614,15 +383,14 @@ function refresh() {
     const hz = Number(button.dataset.hz);
     const on = source !== "idle" && (
       view.layer === button.dataset.name
-      || (source === "tone" && held.size === 0 && !state.binauralOn && Math.abs(state.hz - hz) < 0.6)
-      || (state.binauralOn && source === "tone" && held.size === 0 && Math.abs(carrier - hz) < 0.6)
+      || (source === "tone" && !state.binauralOn && Math.abs(state.hz - hz) < 0.6)
+      || (state.binauralOn && source === "tone" && Math.abs(carrier - hz) < 0.6)
     );
     button.setAttribute("aria-pressed", on ? "true" : "false");
   }
   $("status").textContent = statusText();
   paintEars();
   if (moreOpen) paintMore();
-  if (keysOpen) paintKeys();
 }
 
 function paintMore() {
@@ -673,84 +441,6 @@ function syncEarSlider(id, hz) {
   label.paint();
 }
 
-function paintKeys() {
-  const mode = state.harmony === "mode" ? modeById(state.modeId) : null;
-  const sounding = soundingSemis();
-  const fingered = fingeredSemis();
-  const light = state.highlightNotes ? sounding : fingered;
-  for (const button of document.querySelectorAll(".white-key, .black-key")) {
-    const semi = Number(button.dataset.semi);
-    const allowed = !mode || inScale(semi, mode, state.rootPc);
-    const on = allowed && light.some((tone) => pitchClass(tone) === pitchClass(semi));
-    button.dataset.scale = allowed ? "true" : "false";
-    button.dataset.on = on ? "true" : "false";
-    button.disabled = !allowed;
-    button.setAttribute("aria-pressed", on ? "true" : "false");
-  }
-  for (const button of document.querySelectorAll("[data-quality]")) {
-    const on = state.harmony === button.dataset.quality;
-    button.classList.toggle("is-on", on);
-    button.setAttribute("aria-pressed", on ? "true" : "false");
-  }
-  for (const button of document.querySelectorAll("[data-mode]")) {
-    const on = state.harmony === "mode" && state.modeId === button.dataset.mode;
-    button.classList.toggle("is-on", on);
-    button.setAttribute("aria-pressed", on ? "true" : "false");
-  }
-  const tools = $("mode-tools");
-  if (tools) tools.hidden = state.harmony !== "mode";
-  for (const button of document.querySelectorAll("[data-root]")) {
-    const on = Number(button.dataset.root) === state.rootPc;
-    button.classList.toggle("is-on", on);
-    button.setAttribute("aria-pressed", on ? "true" : "false");
-  }
-  const row = $("diatonic");
-  if (row && mode) {
-    const chords = diatonicChords(mode, state.rootPc);
-    if (row.childElementCount !== chords.length) {
-      row.innerHTML = chords.map((chord) => chordButton(String(chord.degree), chord.numeral, chord.subtitle, "data-degree")).join("");
-    }
-    for (const button of row.querySelectorAll("[data-degree]")) {
-      const on = latchedId === `${state.modeId}-${state.rootPc}-${button.dataset.degree}`;
-      button.classList.toggle("is-on", on);
-      button.setAttribute("aria-pressed", on ? "true" : "false");
-    }
-  }
-  const caption = $("harmony-caption");
-  if (caption) caption.textContent = harmonyCaption();
-}
-
-function soundingSemis() {
-  const semis = [];
-  for (const tones of held.values()) semis.push(...tones);
-  semis.push(...latched);
-  return semis;
-}
-
-function fingeredSemis() {
-  const semis = [];
-  for (const tones of held.values()) if (tones.length) semis.push(tones[0]);
-  if (latched.length) semis.push(latched[0]);
-  return semis;
-}
-
-function harmonyCaption() {
-  const low = noteHz(0);
-  const high = noteHz(12);
-  const range = `C ${formatHz(low)} Hz · C ${formatHz(high)} Hz`;
-  if (state.harmony === "mode") {
-    const mode = modeById(state.modeId);
-    return mode ? `${mode.name} from ${noteLabel(state.rootPc)} · ${mode.subtitle}. ${range}` : range;
-  }
-  const quality = qualityById(state.harmony);
-  if (quality.id === "single") return `Single notes. ${range}`;
-  const sounding = soundingSemis();
-  const names = state.highlightNotes && sounding.length
-    ? ` · ${[...new Set(sounding.map((semi) => noteLabel(semi)))].join(" ")}`
-    : "";
-  return `${quality.name} · ${quality.subtitle}${names}. ${range}`;
-}
-
 function paintReadout() {
   const hz = $("hz");
   const meta = $("meta");
@@ -790,11 +480,6 @@ function statusText() {
   if (source === "file") {
     return engine.fileName ? `Playing ${engine.fileName} on the water.` : "Reading the file on the water.";
   }
-  if (source === "piano") {
-    if (view.quality === "Dissonant") return "These notes do not share a simple ratio, so the surface keeps shifting.";
-    if (view.quality === "Resonant") return "The chord sits in a stable pattern on the water.";
-    return "The water follows the piano.";
-  }
   if (source === "tone") {
     if (view.quality === "Dissonant") return "These tones do not share a simple ratio, so the surface keeps shifting.";
     if (view.quality === "Still") return "Tone armed, but nothing is reaching the water.";
@@ -802,7 +487,7 @@ function statusText() {
       return "Earth 7.83 Hz. Wide waves on the water, then it holds.";
     }
     const preset = PRESETS.find((item) => item.id === state.preset);
-    if (state.binauralOn && preset && held.size === 0) {
+    if (state.binauralOn && preset) {
       return `${preset.name} · ${preset.beat} Hz beat on a ${preset.left} Hz carrier.`;
     }
     if (view.layer) return `${view.layer} · ${formatHz(view.hz)} Hz`;
@@ -823,18 +508,8 @@ function sampleDrive() {
   let score = 1;
   let beatHz = 0;
   let heard = 0;
-  const binauralOnly = state.binauralOn && engine.chord.length === 0 && source === "tone";
-  if (source === "piano") {
-    const funds = engine.fundamentals();
-    if (funds.length) {
-      peaks = partialsFor(funds, "sine");
-      score = consonance(funds.map((hz) => ({ hz, mag: 1 })));
-      heard = Math.min(...funds);
-      beatHz = beatingHz(peaks);
-    }
-    const sensed = reading ? Math.min(1, reading.amp * 2.6) : 0;
-    amp = funds.length ? faradayAmp(sensed, 0.48) : 0;
-  } else if (source === "tone") {
+  const binauralOnly = state.binauralOn && source === "tone";
+  if (source === "tone") {
     if (binauralOnly) {
       const pair = [
         { hz: state.leftHz, mag: 1 },
@@ -1004,14 +679,12 @@ function layerName(hz) {
 }
 
 function applyPreset(preset) {
-  clearHeld();
   error = "";
   state.binauralOn = true;
   state.leftHz = preset.left;
   state.rightHz = preset.right;
   state.hz = preset.left;
   state.preset = preset.id;
-  engine.setChord([]);
   pushAudio();
   engine.playTone();
   refresh();
@@ -1037,7 +710,6 @@ async function toggleMic() {
     stopAll();
     return;
   }
-  clearHeld();
   try {
     const ok = await engine.listen();
     if (!ok && engine.source !== "mic") return;
@@ -1054,65 +726,23 @@ async function toggleMic() {
 
 async function examine(file) {
   error = "";
-  clearHeld();
   const token = ++analysisToken;
-  showAnalysis(file.name || "audio", { reading: true });
   try {
     const buffer = await engine.loadFile(file);
     if (!buffer || token !== analysisToken) return;
     refresh();
-    const summary = analyzeBuffer(buffer);
-    if (token !== analysisToken) return;
-    showAnalysis(engine.fileName, { summary });
   } catch {
     if (token !== analysisToken) return;
     error = "Couldn't read that file. Try mp3, wav, m4a, or ogg.";
-    $("analysis").hidden = true;
     refresh();
   }
 }
 
-function showAnalysis(name, result) {
-  const panel = $("analysis");
-  panel.hidden = false;
-  $("analysis-file").textContent = name;
-  if (result.reading) {
-    $("an-dom").textContent = "Reading the whole file…";
-    $("an-cent").textContent = "—";
-    $("an-harm").textContent = "—";
-    $("an-loud").textContent = "—";
-    $("an-mod").textContent = "—";
-    return;
-  }
-  const text = formatSummary(result.summary);
-  $("an-dom").textContent = text.dominant;
-  $("an-cent").textContent = text.centroid;
-  $("an-harm").textContent = text.harmonic;
-  $("an-loud").textContent = text.loudness;
-  $("an-mod").textContent = text.modulation;
-}
-
 function stopAll() {
   analysisToken += 1;
-  clearHeld();
   engine.rest();
   error = "";
   refresh();
-}
-
-function clearHeld() {
-  releaseHeld();
-  releaseLatched();
-  engine.setChord([]);
-  paintKeys();
-}
-
-function shiftOctave(step) {
-  state.octave = clamp(state.octave + step, -1, 1);
-  releaseHeld();
-  releaseLatched();
-  save();
-  renderKeyboard();
 }
 
 function setFull(next) {
@@ -1224,10 +854,6 @@ function matchedPreset() {
   return hit ? hit.id : null;
 }
 
-function noteHz(semi) {
-  return state.tuning * 2 ** (-9 / 12) * 2 ** (state.octave + semi / 12);
-}
-
 function colorForHz(hz) {
   const stops = CHAKRAS.map((chakra) => ({ hz: chakra.hz, ...hex(chakra.color) }));
   if (!Number.isFinite(hz) || hz < 48) {
@@ -1261,7 +887,6 @@ function loadState() {
     state.volume = clamp(Number(data.volume) || 0.4, 0, 1);
     state.tuning = data.tuning === 440 ? 440 : 432;
     state.sensitivity = clamp(Number(data.sensitivity) || 1.8, 0.6, 4);
-    state.octave = data.octave === -1 || data.octave === 1 ? data.octave : 0;
     state.fmIndex = clamp(Number(data.fmIndex) || 0, 0, 6);
     state.fmRatio = clamp(Number(data.fmRatio) || 2, 0.5, 8);
     state.lfoRate = clamp(Number(data.lfoRate) || 0.35, 0.05, 12);
@@ -1280,7 +905,6 @@ function save() {
       volume: state.volume,
       tuning: state.tuning,
       sensitivity: state.sensitivity,
-      octave: state.octave,
       fmIndex: state.fmIndex,
       fmRatio: state.fmRatio,
       lfoRate: state.lfoRate,
@@ -1370,7 +994,6 @@ function clamp(value, lo, hi) {
 function icon(name) {
   const common = 'viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"';
   if (name === "mic") return `<svg ${common}><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></svg>`;
-  if (name === "keys") return `<svg ${common}><path d="M18.5 8c-1.4 0-2.6-.8-3.2-2A6.87 6.87 0 0 0 2 9v11a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-8.5C22 9.6 20.4 8 18.5 8"/><path d="M2 14h20"/><path d="M6 14v4M10 14v4M14 14v4M18 14v4"/></svg>`;
   if (name === "chevron") return `<svg ${common}><path d="m6 9 6 6 6-6"/></svg>`;
   if (name === "full") return `<svg ${common}><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>`;
   if (name === "close") return `<svg ${common}><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></svg>`;

@@ -1,4 +1,3 @@
-import { PianoSynth } from "./piano.js";
 import {
   chooseFundamental,
   collectPeaks,
@@ -6,8 +5,6 @@ import {
   rmsOf,
   yinPitch,
 } from "./pitch.js";
-
-const MAX_VOICES = 8;
 
 function promoteFundamental(peaks, count, hz) {
   if (!(hz > 0) || !count) return count;
@@ -84,11 +81,9 @@ export class AudioEngine {
     };
     this.source = "idle";
     this.fileName = "";
-    this.chord = [];
     this.buffer = null;
     this.ticket = 0;
     this.ctx = null;
-    this.voices = [];
   }
 
   arm() {
@@ -97,10 +92,8 @@ export class AudioEngine {
   }
 
   fundamentals() {
-    if (this.source === "piano") return this.piano ? this.piano.activeNotes() : [];
     if (this.source !== "tone") return [];
     if (this.params.fmIndex > 0.08 || this.params.lfoDepth > 0.08) return [];
-    if (this.chord.length) return this.chord.slice(0, MAX_VOICES);
     if (this.params.binauralOn) return [this.params.leftHz, this.params.rightHz];
     return [this.params.hz];
   }
@@ -113,43 +106,13 @@ export class AudioEngine {
     if (next.wave && this.carrierL) {
       this.carrierL.type = next.wave;
       this.carrierR.type = next.wave;
-      for (const voice of this.voices) voice.osc.type = next.wave;
     }
-    if (this.piano) this.piano.setLevel(this.params.volume);
-    this.applyMix();
-  }
-
-  noteOn(hz) {
-    this.arm();
-    if (!this.piano) return;
-    if (this.source !== "piano") {
-      this.releaseMic();
-      this.stopFileNode();
-      this.chord = [];
-      this.source = "piano";
-      this.route(this.synthGain, true);
-    }
-    this.piano.noteOn(hz);
-  }
-
-  noteOff(hz) {
-    if (!this.piano) return;
-    this.piano.noteOff(hz);
-  }
-
-  silencePiano() {
-    if (this.piano) this.piano.releaseAll();
-  }
-
-  setChord(freqs) {
-    this.chord = freqs.filter((hz) => hz > 0).slice(0, MAX_VOICES);
     this.applyMix();
   }
 
   playTone() {
     this.ticket += 1;
     this.arm();
-    this.silencePiano();
     this.releaseMic();
     this.stopFileNode();
     this.source = "tone";
@@ -160,9 +123,7 @@ export class AudioEngine {
   async listen() {
     this.arm();
     const ticket = ++this.ticket;
-    this.silencePiano();
     this.stopFileNode();
-    this.chord = [];
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       const missing = new Error("Microphone is unavailable");
       missing.name = "NotSupportedError";
@@ -202,7 +163,6 @@ export class AudioEngine {
   async loadFile(file) {
     this.arm();
     const ticket = ++this.ticket;
-    this.silencePiano();
     const ctx = this.ctx;
     if (!ctx) return null;
     const raw = await file.arrayBuffer();
@@ -211,7 +171,6 @@ export class AudioEngine {
     if (ticket !== this.ticket) return null;
     this.buffer = audio;
     this.fileName = file.name || "audio";
-    this.chord = [];
     this.releaseMic();
     this.playBuffer();
     return audio;
@@ -219,8 +178,6 @@ export class AudioEngine {
 
   rest() {
     this.ticket += 1;
-    this.chord = [];
-    this.silencePiano();
     this.releaseMic();
     this.stopFileNode();
     this.source = "idle";
@@ -364,27 +321,6 @@ export class AudioEngine {
     this.lfo = lfo;
     this.lfoGain = lfoGain;
 
-    this.piano = new PianoSynth(ctx, synthGain);
-    this.piano.setLevel(this.params.volume);
-    this.piano.onSilent = () => {
-      window.setTimeout(() => {
-        if (this.source === "piano" && this.piano.activeNotes().length === 0) {
-          this.source = "idle";
-          if (this.wired === this.synthGain) this.route(null, false);
-        }
-      }, 40);
-    };
-
-    for (let i = 0; i < MAX_VOICES; i += 1) {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = this.params.wave;
-      gain.gain.value = 0;
-      osc.connect(gain);
-      gain.connect(synthGain);
-      osc.start();
-      this.voices.push({ osc, gain });
-    }
     this.applyMix();
   }
 
@@ -394,14 +330,13 @@ export class AudioEngine {
     const p = this.params;
     const now = ctx.currentTime;
     const level = this.source === "tone" ? p.volume : 0;
-    const chordOn = this.chord.length > 0 && this.source === "tone";
     if (p.binauralOn) {
       this.carrierL.frequency.setTargetAtTime(p.leftHz, now, 0.02);
       this.carrierR.frequency.setTargetAtTime(p.rightHz, now, 0.02);
       this.modGain.gain.setTargetAtTime(0, now, 0.02);
       this.lfoGain.gain.setTargetAtTime(0, now, 0.02);
-      this.carrierGain.gain.setTargetAtTime(chordOn ? level * 0.45 : level, now, 0.02);
-    } else if (!chordOn) {
+      this.carrierGain.gain.setTargetAtTime(level, now, 0.02);
+    } else {
       this.carrierL.frequency.setTargetAtTime(p.hz, now, 0.015);
       this.carrierR.frequency.setTargetAtTime(p.hz, now, 0.015);
       const modHz = Math.max(0.5, p.hz * p.fmRatio);
@@ -410,23 +345,8 @@ export class AudioEngine {
       this.lfo.frequency.setTargetAtTime(Math.max(0.02, p.lfoRate), now, 0.05);
       this.lfoGain.gain.setTargetAtTime(p.lfoDepth * p.hz * 0.45, now, 0.03);
       this.carrierGain.gain.setTargetAtTime(level, now, 0.02);
-    } else {
-      this.modGain.gain.setTargetAtTime(0, now, 0.02);
-      this.lfoGain.gain.setTargetAtTime(0, now, 0.02);
-      this.carrierGain.gain.setTargetAtTime(0, now, 0.02);
     }
-    this.fileGain.gain.setTargetAtTime(this.source === "file" ? p.volume : p.volume, now, 0.02);
-    const voiceLevel = chordOn ? level / Math.sqrt(this.chord.length) : 0;
-    for (let i = 0; i < this.voices.length; i += 1) {
-      const voice = this.voices[i];
-      const hz = this.chord[i];
-      if (hz && chordOn) {
-        voice.osc.frequency.setTargetAtTime(hz, now, 0.012);
-        voice.gain.gain.setTargetAtTime(voiceLevel, now, 0.012);
-      } else {
-        voice.gain.gain.setTargetAtTime(0, now, 0.02);
-      }
-    }
+    this.fileGain.gain.setTargetAtTime(p.volume, now, 0.02);
   }
 
   route(node, monitorOn) {

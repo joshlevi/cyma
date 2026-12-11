@@ -4,9 +4,8 @@ import { besselJp } from "./js/bessel.js";
 import { mandalaFolds, mandalaRings, planMandala } from "./js/mandala.js";
 import { displayRings, dispersionK, micPatternLevel, planModes, responseFrequency, surfaceHeight } from "./js/physics.js";
 import { analyzeBuffer } from "./js/analyze.js";
-import { partialFrequency } from "./js/piano.js";
 import { chooseFundamental, collectPeaks, magnitudeDb, noiseFloor, yinPitch } from "./js/pitch.js";
-import { beatBand, diatonicChords, modeById, qualityById, voicingFromKey } from "./js/harmony.js";
+import { beatBand } from "./js/harmony.js";
 
 const tone = consonance([{ hz: 440, mag: 1 }]);
 const fifth = consonance([{ hz: 440, mag: 1 }, { hz: 660, mag: 1 }]);
@@ -86,16 +85,6 @@ const noisy = analyzeBuffer({
 assert.ok(noisy.centroid > 1500, `noise centroid ${noisy.centroid}`);
 assert.notEqual(noisy.harmonic, "Mostly harmonic");
 
-const stretched = partialFrequency(440, 2);
-assert.ok(stretched > 880 && stretched < 890, `stretch ${stretched}`);
-assert.deepEqual(voicingFromKey(0, "maj7"), [0, 4, 7, 11]);
-assert.deepEqual(voicingFromKey(0, "dom7"), [0, 4, 7, 10]);
-assert.deepEqual(voicingFromKey(0, "min7"), [0, 3, 7, 10]);
-assert.deepEqual(voicingFromKey(0, "halfdim"), [0, 3, 6, 10]);
-assert.equal(qualityById("single").intervals.length, 1);
-
-const ionian = diatonicChords(modeById("ionian"), 0).map((chord) => chord.quality);
-assert.deepEqual(ionian, ["maj7", "min7", "min7", "maj7", "dom7", "min7", "halfdim"]);
 assert.equal(beatBand(2), "Delta");
 assert.equal(beatBand(6), "Theta");
 assert.equal(beatBand(10), "Alpha");

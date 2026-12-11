@@ -176,7 +176,7 @@ header {
   padding: 12px 12px max(14px, env(safe-area-inset-bottom));
 }
 
-.tools[hidden], .stage-bar[hidden], .panel[hidden], .analysis[hidden] { display: none; }
+.tools[hidden], .stage-bar[hidden], .panel[hidden] { display: none; }
 
 .status {
   margin: 0;
@@ -233,7 +233,7 @@ header {
 .row-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .row-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 
-.pill, .preset, .stop, .icon-btn, .stage-btn, .oct {
+.pill, .preset, .stop, .icon-btn, .stage-btn {
   border-radius: 999px;
 }
 
@@ -253,7 +253,7 @@ header {
 
 #more.is-open svg { transform: rotate(180deg); }
 
-.pill.is-on, .stage-btn.is-on, .stop.is-on, .preset.is-on, .oct.is-on {
+.pill.is-on, .stage-btn.is-on, .stop.is-on, .preset.is-on {
   background: var(--gold);
   color: var(--bg);
 }
@@ -340,50 +340,6 @@ header {
 
 .preset.is-on small { color: var(--bg); }
 
-.file-name {
-  margin: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 12px;
-}
-
-.analysis {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  border-radius: 16px;
-  background: var(--bg);
-  padding: 12px 14px;
-}
-
-.analysis h2 {
-  margin: 0;
-  color: var(--muted);
-  font-size: 10px;
-  font-weight: 500;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-}
-
-.analysis dl { margin: 0; display: grid; gap: 7px; }
-
-.analysis dt {
-  color: var(--muted);
-  font-size: 10px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-}
-
-.analysis dd { margin: 1px 0 0; font-size: 13px; }
-
-.note {
-  margin: 0;
-  color: var(--muted);
-  font-size: 11px;
-  line-height: 1.45;
-}
-
 .panel { display: flex; flex-direction: column; gap: 12px; }
 
 .slider { display: flex; flex-direction: column; }
@@ -441,7 +397,7 @@ header {
   background: var(--gold);
 }
 
-.binaural-box, .key-head {
+.binaural-box {
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -450,7 +406,7 @@ header {
   padding: 12px;
 }
 
-.binaural-box .top, .key-head {
+.binaural-box .top {
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
@@ -492,78 +448,21 @@ header {
   font-variant-numeric: tabular-nums;
 }
 
-.oct {
-  width: 44px;
-  height: 44px;
-  background: var(--bg);
-  color: var(--fg);
-  font-size: 18px;
-}
-
-.oct:disabled { color: var(--muted); }
-
-.piano {
+.file-pick {
   position: relative;
-  display: flex;
-  height: 7.25rem;
-  touch-action: none;
-  user-select: none;
-}
-
-.white-key, .black-key {
-  font-variant-numeric: tabular-nums;
-}
-
-.white-key {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 2px;
-  height: 100%;
-  padding-bottom: 0.35rem;
-  border: 1px solid #2a241c;
-  border-radius: 0 0 0.45rem 0.45rem;
-  background: #f3efe6;
-  color: #1a140e;
-  font-size: 0.62rem;
-  line-height: 1;
-}
-
-.white-key[data-on="true"] { background: #e6c27a; }
-
-.white-key[data-scale="false"],
-.black-key[data-scale="false"] {
-  opacity: 0.28;
-}
-
-.harmony {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.harmony .preset {
-  flex: 1 1 5.5rem;
-  min-height: 52px;
-  border-radius: 14px;
-}
-
-.harmony .root-pill {
-  flex: 1 1 2.2rem;
-  min-height: 36px;
-  padding: 0 4px;
-}
-
-.highlight-toggle {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--muted);
+  overflow: hidden;
+  cursor: pointer;
+  text-transform: none;
+  letter-spacing: 0.01em;
   font-size: 12px;
+}
+
+.file-pick input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+  font-size: 16px;
 }
 
 .mic-pitch {
@@ -585,22 +484,6 @@ header {
   justify-content: space-between;
   gap: 8px;
 }
-
-.black-key {
-  position: absolute;
-  z-index: 2;
-  top: 0;
-  width: 1.35rem;
-  height: 58%;
-  border: 1px solid #0a0a0a;
-  border-radius: 0 0 0.3rem 0.3rem;
-  background: #16130f;
-  color: #f4f1ea;
-}
-
-.black-key[data-on="true"] { background: #c4512c; }
-
-.white-key span:last-child { opacity: 0.7; }
 
 .record-dot {
   width: 8px;
