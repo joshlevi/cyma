@@ -14,6 +14,7 @@ import {
   voicingFromKey,
   beatBand,
 } from "./harmony.js";
+import { micPatternLevel } from "./physics.js";
 import { WaterView } from "./water.js";
 
 const STORE = "cyma.water.v1";
@@ -814,7 +815,7 @@ function sampleDrive() {
     } else {
       const funds = engine.fundamentals();
       const shaped = state.fmIndex > 0.08 || state.lfoDepth > 0.08;
-      if (shaped && reading && reading.peaks.length) {
+      if (shaped && reading && reading.count > 0) {
         peaks = reading.peaks;
         score = consonance(reading.peaks);
         heard = reading.hz || funds[0] || state.hz;
@@ -826,10 +827,19 @@ function sampleDrive() {
     }
     const sensed = reading ? Math.min(1, reading.amp * 2.6) : 0;
     amp = state.volume > 0.02 ? Math.max(sensed, 0.42) : 0;
-  } else if (source !== "idle" && reading) {
-    const gate = source === "mic" ? 0.07 : 0.045;
-    const scaled = Math.min(1, reading.amp * (source === "mic" ? state.sensitivity : 1.5));
-    if (scaled >= gate && reading.peaks.length) {
+  } else if (source === "mic" && reading) {
+    const scaled = Math.min(1, reading.amp * state.sensitivity);
+    const level = micPatternLevel(scaled);
+    if (level > 0 && reading.count > 0) {
+      peaks = reading.peaks;
+      amp = level;
+      score = consonance(reading.peaks);
+      heard = reading.hz;
+      beatHz = clusterBeat(reading.peaks);
+    }
+  } else if (source !== "idle" && reading && reading.count > 0) {
+    const scaled = Math.min(1, reading.amp * 1.5);
+    if (scaled >= 0.045) {
       peaks = reading.peaks;
       amp = scaled;
       score = consonance(reading.peaks);
@@ -857,8 +867,12 @@ function sampleDrive() {
 }
 
 function clusterBeat(peaks) {
-  if (peaks.length < 2) return 0;
-  const freqs = peaks.map((peak) => peak.hz).sort((a, b) => a - b);
+  const freqs = [];
+  for (let i = 0; i < peaks.length; i += 1) {
+    if (peaks[i].mag > 0.06 && peaks[i].hz > 0) freqs.push(peaks[i].hz);
+  }
+  if (freqs.length < 2) return 0;
+  freqs.sort((a, b) => a - b);
   if (freqs[freqs.length - 1] / freqs[0] < 1.12) return freqs[freqs.length - 1] - freqs[0];
   return 0;
 }
@@ -924,9 +938,12 @@ async function toggleMic() {
     const ok = await engine.listen();
     if (!ok && engine.source !== "mic") return;
     refresh();
-  } catch {
+  } catch (err) {
     engine.rest();
-    error = "Microphone blocked. Allow the mic, or play a tone.";
+    const name = err && err.name;
+    error = name === "NotAllowedError" || name === "PermissionDeniedError" || name === "SecurityError"
+      ? "Microphone blocked. Allow microphone access for this site, then try again."
+      : "Microphone is unavailable in this browser. Allow access, or play a tone.";
     refresh();
   }
 }

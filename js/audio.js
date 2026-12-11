@@ -122,15 +122,14 @@ export class AudioEngine {
     this.silencePiano();
     this.stopFileNode();
     this.chord = [];
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      const missing = new Error("Microphone is unavailable");
+      missing.name = "NotSupportedError";
+      throw missing;
+    }
+    const resumePromise = this.ctx ? this.ctx.resume() : Promise.resolve();
     if (!this.micStream) {
-      let stream;
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
-        });
-      } catch {
-        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      }
+      const stream = await this.openMic();
       if (!this.ctx || ticket !== this.ticket) {
         stream.getTracks().forEach((track) => track.stop());
         return false;
@@ -139,9 +138,24 @@ export class AudioEngine {
       this.micNode = this.ctx.createMediaStreamSource(stream);
     }
     if (ticket !== this.ticket) return false;
+    await resumePromise;
+    if (this.ctx && this.ctx.state === "suspended") await this.ctx.resume();
     this.source = "mic";
     this.route(this.micNode, false);
     return true;
+  }
+
+  openMic() {
+    const strict = {
+      echoCancellation: false,
+      noiseSuppression: false,
+      autoGainControl: false,
+      channelCount: 1,
+    };
+    return navigator.mediaDevices.getUserMedia({ audio: strict }).catch((err) => {
+      if (err && (err.name === "NotAllowedError" || err.name === "PermissionDeniedError" || err.name === "SecurityError")) throw err;
+      return navigator.mediaDevices.getUserMedia({ audio: true });
+    });
   }
 
   async loadFile(file) {
@@ -177,7 +191,10 @@ export class AudioEngine {
     const analyser = this.analyser;
     const freq = this.freq;
     const time = this.time;
-    if (!analyser || !freq || !time) return null;
+    const bins = this.candBin;
+    const mags = this.candMag;
+    const peaks = this.peakOut;
+    if (!analyser || !freq || !time || !bins || !peaks) return null;
     analyser.getByteFrequencyData(freq);
     analyser.getByteTimeDomainData(time);
     let sum = 0;
@@ -187,28 +204,51 @@ export class AudioEngine {
     }
     const amp = Math.min(1, Math.sqrt(sum / time.length) * 3.6);
     const binHz = analyser.context.sampleRate / analyser.fftSize;
-    const start = Math.max(1, Math.floor(20 / binHz));
+    const start = Math.max(1, Math.floor(30 / binHz));
     const end = Math.min(freq.length - 2, Math.floor(5000 / binHz));
-    const found = [];
+    let count = 0;
     for (let i = start; i < end; i += 1) {
       const mag = freq[i];
-      if (mag >= 18 && mag >= freq[i - 1] && mag > freq[i + 1]) found.push({ i, mag: mag / 255 });
+      if (mag < 18 || mag < freq[i - 1] || mag <= freq[i + 1]) continue;
+      const norm = mag / 255;
+      if (count === 12 && norm <= mags[11]) continue;
+      if (count < 12) count += 1;
+      let slot = count - 1;
+      while (slot > 0 && norm > mags[slot - 1]) {
+        bins[slot] = bins[slot - 1];
+        mags[slot] = mags[slot - 1];
+        slot -= 1;
+      }
+      bins[slot] = i;
+      mags[slot] = norm;
     }
-    found.sort((a, b) => b.mag - a.mag);
-    const peaks = [];
-    for (const peak of found) {
-      if (peaks.length >= 6) break;
-      const rough = peak.i * binHz;
-      if (peaks.some((p) => Math.abs(p.hz - rough) < 28)) continue;
-      const i = peak.i;
+    let kept = 0;
+    for (let n = 0; n < count && kept < peaks.length; n += 1) {
+      const i = bins[n];
+      const rough = i * binHz;
+      let close = false;
+      for (let k = 0; k < kept; k += 1) {
+        if (Math.abs(peaks[k].hz - rough) < 28) {
+          close = true;
+          break;
+        }
+      }
+      if (close) continue;
       const left = freq[i - 1];
       const mid = freq[i];
       const right = freq[i + 1];
       const denom = left - 2 * mid + right;
       const shift = denom === 0 ? 0 : (0.5 * (left - right)) / denom;
-      peaks.push({ hz: (i + shift) * binHz, mag: peak.mag });
+      const peak = peaks[kept];
+      peak.hz = (i + shift) * binHz;
+      peak.mag = mags[n];
+      kept += 1;
     }
-    return { hz: peaks[0]?.hz ?? 0, amp, peaks };
+    for (let i = kept; i < peaks.length; i += 1) {
+      peaks[i].hz = 0;
+      peaks[i].mag = 0;
+    }
+    return { hz: kept ? peaks[0].hz : 0, amp, peaks, count: kept };
   }
 
   recordStream() {
@@ -221,11 +261,14 @@ export class AudioEngine {
     const ctx = new AudioCtx();
     this.ctx = ctx;
     const analyser = ctx.createAnalyser();
-    analyser.fftSize = 4096;
-    analyser.smoothingTimeConstant = 0.72;
+    analyser.fftSize = 2048;
+    analyser.smoothingTimeConstant = 0.15;
     this.analyser = analyser;
     this.freq = new Uint8Array(analyser.frequencyBinCount);
     this.time = new Uint8Array(analyser.fftSize);
+    this.candBin = new Int16Array(12);
+    this.candMag = new Float32Array(12);
+    this.peakOut = Array.from({ length: 6 }, () => ({ hz: 0, mag: 0 }));
 
     const input = ctx.createGain();
     const monitor = ctx.createGain();

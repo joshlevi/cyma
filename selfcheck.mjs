@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { consonance } from "./js/consonance.js";
-import { displayRings, dispersionK, planModes } from "./js/physics.js";
+import { displayRings, dispersionK, micPatternLevel, planModes } from "./js/physics.js";
 import { analyzeBuffer } from "./js/analyze.js";
 import { partialFrequency } from "./js/piano.js";
 import { beatBand, diatonicChords, modeById, qualityById, voicingFromKey } from "./js/harmony.js";
@@ -98,6 +98,9 @@ assert.equal(beatBand(6), "Theta");
 assert.equal(beatBand(10), "Alpha");
 assert.equal(beatBand(15), "Beta");
 assert.equal(beatBand(40), "Gamma");
+assert.equal(micPatternLevel(0.02), 0);
+assert.ok(micPatternLevel(0.08) >= 0.22);
+assert.ok(micPatternLevel(0.8) > micPatternLevel(0.08));
 
 const major = consonance([{ hz: 261.63, mag: 1 }, { hz: 329.63, mag: 1 }, { hz: 392, mag: 1 }]);
 const clash = consonance([{ hz: 261.63, mag: 1 }, { hz: 369.99, mag: 1 }]);
