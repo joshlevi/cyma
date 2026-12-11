@@ -1,3 +1,5 @@
+import { PianoSynth } from "./piano.js";
+
 const MAX_VOICES = 8;
 
 export function partialsFor(freqs, wave) {
@@ -54,6 +56,7 @@ export class AudioEngine {
   }
 
   fundamentals() {
+    if (this.source === "piano") return this.piano ? this.piano.activeNotes() : [];
     if (this.source !== "tone") return [];
     if (this.params.fmIndex > 0.08 || this.params.lfoDepth > 0.08) return [];
     if (this.chord.length) return this.chord.slice(0, MAX_VOICES);
@@ -71,7 +74,30 @@ export class AudioEngine {
       this.carrierR.type = next.wave;
       for (const voice of this.voices) voice.osc.type = next.wave;
     }
+    if (this.piano) this.piano.setLevel(this.params.volume);
     this.applyMix();
+  }
+
+  noteOn(hz) {
+    this.arm();
+    if (!this.piano) return;
+    if (this.source !== "piano") {
+      this.releaseMic();
+      this.stopFileNode();
+      this.chord = [];
+      this.source = "piano";
+      this.route(this.synthGain, true);
+    }
+    this.piano.noteOn(hz);
+  }
+
+  noteOff(hz) {
+    if (!this.piano) return;
+    this.piano.noteOff(hz);
+  }
+
+  silencePiano() {
+    if (this.piano) this.piano.releaseAll();
   }
 
   setChord(freqs) {
@@ -82,6 +108,7 @@ export class AudioEngine {
   playTone() {
     this.ticket += 1;
     this.arm();
+    this.silencePiano();
     this.releaseMic();
     this.stopFileNode();
     this.source = "tone";
@@ -92,6 +119,7 @@ export class AudioEngine {
   async listen() {
     this.arm();
     const ticket = ++this.ticket;
+    this.silencePiano();
     this.stopFileNode();
     this.chord = [];
     if (!this.micStream) {
@@ -119,6 +147,7 @@ export class AudioEngine {
   async loadFile(file) {
     this.arm();
     const ticket = ++this.ticket;
+    this.silencePiano();
     const ctx = this.ctx;
     if (!ctx) return null;
     const raw = await file.arrayBuffer();
@@ -136,6 +165,7 @@ export class AudioEngine {
   rest() {
     this.ticket += 1;
     this.chord = [];
+    this.silencePiano();
     this.releaseMic();
     this.stopFileNode();
     this.source = "idle";
@@ -260,6 +290,17 @@ export class AudioEngine {
     this.modGain = modGain;
     this.lfo = lfo;
     this.lfoGain = lfoGain;
+
+    this.piano = new PianoSynth(ctx, synthGain);
+    this.piano.setLevel(this.params.volume);
+    this.piano.onSilent = () => {
+      window.setTimeout(() => {
+        if (this.source === "piano" && this.piano.activeNotes().length === 0) {
+          this.source = "idle";
+          if (this.wired === this.synthGain) this.route(null, false);
+        }
+      }, 40);
+    };
 
     for (let i = 0; i < MAX_VOICES; i += 1) {
       const osc = ctx.createOscillator();

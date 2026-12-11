@@ -1,6 +1,19 @@
 import { analyzeBuffer, formatSummary } from "./analyze.js";
 import { AudioEngine, partialsFor } from "./audio.js";
 import { consonance } from "./consonance.js";
+import {
+  CHORD_QUALITIES,
+  CHURCH_MODES,
+  diatonicChords,
+  diatonicVoicing,
+  inScale,
+  modeById,
+  noteLabel,
+  pitchClass,
+  qualityById,
+  voicingFromKey,
+  beatBand,
+} from "./harmony.js";
 import { WaterView } from "./water.js";
 
 const STORE = "cyma.water.v1";
@@ -68,7 +81,14 @@ const state = {
   lfoRate: 0.35,
   lfoDepth: 0,
   preset: null,
+  harmony: "single",
+  modeId: "ionian",
+  rootPc: 0,
+  highlightNotes: true,
 };
+
+let latched = [];
+let latchedId = "";
 
 const engine = new AudioEngine();
 const held = new Map();
@@ -166,9 +186,15 @@ function template() {
           <button type="button" class="pill" id="more" aria-label="More controls">${icon("chevron")}</button>
         </div>
         <div class="meter" aria-hidden="true"><span id="meter"></span></div>
-        <div>
-          <p class="group-label">Binaural beats</p>
+        <div id="binaural">
+          <div class="binaural-head">
+            <p class="group-label" style="margin:0">Binaural beats</p>
+            <button type="button" class="mini" id="binaural-toggle" aria-pressed="false">Off</button>
+          </div>
           <div class="row row-5 presets" id="presets"></div>
+          <label class="slider" id="left-slider">Left ear</label>
+          <label class="slider" id="right-slider">Right ear</label>
+          <p class="beat-read" id="beat-read"></p>
           <p class="hint">Separate tones in the left and right ears. Headphones.</p>
         </div>
         <div class="row row-2" id="capture">
@@ -255,6 +281,30 @@ function bind() {
     const preset = PRESETS.find((item) => item.id === button.dataset.preset);
     if (preset) applyPreset(preset);
   });
+  mountSlider($("left-slider"), () => `${formatHz(state.leftHz)} Hz`, 40, 1000, 0.1, state.leftHz, (value) => {
+    state.leftHz = clamp(value, 40, 1000);
+    state.binauralOn = true;
+    state.preset = matchedPreset();
+    pushAudio();
+    if (engine.source !== "tone") engine.playTone();
+    refresh();
+  });
+  mountSlider($("right-slider"), () => `${formatHz(state.rightHz)} Hz`, 40, 1000, 0.1, state.rightHz, (value) => {
+    state.rightHz = clamp(value, 40, 1000);
+    state.binauralOn = true;
+    state.preset = matchedPreset();
+    pushAudio();
+    if (engine.source !== "tone") engine.playTone();
+    refresh();
+  });
+  $("binaural-toggle").addEventListener("click", () => {
+    state.binauralOn = !state.binauralOn;
+    state.preset = matchedPreset();
+    clearHeld();
+    pushAudio();
+    if (state.binauralOn) engine.playTone();
+    refresh();
+  });
   const shell = $("shell");
   shell.addEventListener("dragover", (event) => event.preventDefault());
   shell.addEventListener("drop", (event) => {
@@ -275,34 +325,74 @@ function renderKeyboard() {
     <div class="key-head">
       <div>
         <p class="group-label" style="margin:0">Keyboard · C${4 + state.octave}–C${5 + state.octave}</p>
-        <p class="hint" style="margin:0">C ${formatHz(low)} Hz · C ${formatHz(high)} Hz</p>
+        <p class="hint" id="harmony-caption" style="margin:0">C ${formatHz(low)} Hz · C ${formatHz(high)} Hz</p>
       </div>
       <div style="display:flex;gap:4px">
         <button type="button" class="oct" id="oct-down" aria-label="Octave down">−</button>
         <button type="button" class="oct" id="oct-up" aria-label="Octave up">+</button>
       </div>
     </div>
+    <div>
+      <p class="group-label">Chord</p>
+      <div class="harmony" id="qualities"></div>
+    </div>
+    <div>
+      <p class="group-label">Church modes</p>
+      <div class="harmony" id="modes"></div>
+    </div>
+    <div id="mode-tools">
+      <p class="group-label">Root</p>
+      <div class="harmony" id="roots"></div>
+      <p class="group-label">Diatonic chords</p>
+      <div class="harmony" id="diatonic"></div>
+    </div>
+    <label class="highlight-toggle"><input id="highlight-notes" type="checkbox" /> Highlight chord notes</label>
     <div class="piano" id="piano"></div>
   `;
+  $("qualities").innerHTML = CHORD_QUALITIES.map((item) => chordButton(item.id, item.name, item.subtitle, "data-quality")).join("");
+  $("modes").innerHTML = CHURCH_MODES.map((item) => chordButton(item.id, item.name, item.subtitle, "data-mode")).join("");
+  $("roots").innerHTML = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"].map((name, index) => `
+    <button type="button" class="pill root-pill" data-root="${index}">${name}</button>
+  `).join("");
+  $("qualities").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-quality]");
+    if (!button) return;
+    state.harmony = button.dataset.quality;
+    releaseLatched();
+    paintKeys();
+    refresh();
+  });
+  $("modes").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-mode]");
+    if (!button) return;
+    state.harmony = "mode";
+    state.modeId = button.dataset.mode;
+    releaseLatched();
+    paintKeys();
+    refresh();
+  });
+  $("roots").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-root]");
+    if (!button) return;
+    state.rootPc = Number(button.dataset.root);
+    releaseLatched();
+    paintKeys();
+  });
+  $("diatonic").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-degree]");
+    if (!button) return;
+    toggleDiatonic(Number(button.dataset.degree));
+  });
+  $("highlight-notes").checked = state.highlightNotes;
+  $("highlight-notes").addEventListener("change", () => {
+    state.highlightNotes = $("highlight-notes").checked;
+    paintKeys();
+  });
   const piano = $("piano");
-  for (const key of WHITES) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "white-key";
-    button.dataset.semi = String(key.semi);
-    button.setAttribute("aria-label", `${key.name} ${formatHz(noteHz(key.semi))} Hz`);
-    button.innerHTML = `<span>${key.name}</span><span>${formatHz(noteHz(key.semi))}</span>`;
-    wireKey(button, key.semi);
-    piano.appendChild(button);
-  }
+  for (const key of WHITES) piano.appendChild(makeKey("white-key", key.semi, key.name));
   for (const key of BLACKS) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "black-key";
-    button.dataset.semi = String(key.semi);
+    const button = makeKey("black-key", key.semi, key.name);
     button.style.left = `calc(${((key.after + 1) / 8) * 100}% - 0.68rem)`;
-    button.setAttribute("aria-label", `${key.name} ${formatHz(noteHz(key.semi))} Hz`);
-    wireKey(button, key.semi);
     piano.appendChild(button);
   }
   $("oct-down").disabled = state.octave === -1;
@@ -312,20 +402,80 @@ function renderKeyboard() {
   paintKeys();
 }
 
-function wireKey(button, semi) {
+function chordButton(id, name, subtitle, attr) {
+  return `<button type="button" class="preset" ${attr}="${id}"><strong>${name}</strong><small>${subtitle}</small></button>`;
+}
+
+function makeKey(className, semi, name) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = className;
+  button.dataset.semi = String(semi);
+  button.setAttribute("aria-label", `${name} ${formatHz(noteHz(semi))} Hz`);
+  button.innerHTML = `<span>${name}</span><span>${formatHz(noteHz(semi))}</span>`;
   button.addEventListener("pointerdown", (event) => {
     event.preventDefault();
+    const tones = tonesForKey(semi);
+    if (!tones) return;
     try { button.setPointerCapture(event.pointerId); } catch { /* pointer already released */ }
-    held.set(event.pointerId, semi);
-    syncChord(true);
+    held.set(event.pointerId, tones);
+    for (const tone of tones) engine.noteOn(noteHz(tone));
+    error = "";
+    paintKeys();
+    refresh();
   });
   const release = (event) => {
-    if (!held.has(event.pointerId)) return;
+    const tones = held.get(event.pointerId);
+    if (!tones) return;
     held.delete(event.pointerId);
-    syncChord(false);
+    for (const tone of tones) engine.noteOff(noteHz(tone));
+    paintKeys();
+    refresh();
   };
   button.addEventListener("pointerup", release);
   button.addEventListener("pointercancel", release);
+  return button;
+}
+
+function tonesForKey(semi) {
+  if (state.harmony === "mode") {
+    const mode = modeById(state.modeId);
+    if (!mode || !inScale(semi, mode, state.rootPc)) return null;
+    return [semi];
+  }
+  return voicingFromKey(semi, state.harmony);
+}
+
+function toggleDiatonic(degree) {
+  const mode = modeById(state.modeId);
+  if (!mode) return;
+  const id = `${state.modeId}-${state.rootPc}-${degree}`;
+  if (latchedId === id) {
+    releaseLatched();
+    paintKeys();
+    return;
+  }
+  releaseLatched();
+  const chord = diatonicChords(mode, state.rootPc)[degree];
+  latched = diatonicVoicing(chord, 0);
+  latchedId = id;
+  for (const semi of latched) engine.noteOn(noteHz(semi));
+  error = "";
+  paintKeys();
+  refresh();
+}
+
+function releaseHeld() {
+  for (const tones of held.values()) {
+    for (const semi of tones) engine.noteOff(noteHz(semi));
+  }
+  held.clear();
+}
+
+function releaseLatched() {
+  for (const semi of latched) engine.noteOff(noteHz(semi));
+  latched = [];
+  latchedId = "";
 }
 
 function renderMore() {
@@ -341,15 +491,6 @@ function renderMore() {
         ${SCHUMANN.map((item) => `<button type="button" class="pill" data-schumann="${item.hz}">${item.earth ? "7.83" : formatHz(item.hz)}</button>`).join("")}
       </div>
     </div>
-    <div class="binaural-box">
-      <div class="top">
-        <p class="group-label" style="margin:0">Binaural</p>
-        <button type="button" class="mini" id="binaural-toggle">Off</button>
-      </div>
-      <label class="slider" id="left-slider">Left ear</label>
-      <label class="slider" id="right-slider">Right ear</label>
-      <p class="beat-read" id="beat-read"></p>
-    </div>
     <div class="tune" id="tune">
       <button type="button" data-tuning="432">A 432</button>
       <button type="button" data-tuning="440">A 440</button>
@@ -361,22 +502,6 @@ function renderMore() {
   `;
   mountSlider($("freq-slider"), () => `${formatHz(state.hz)} Hz`, 0, 1000, 1, hzToSlider(state.hz), (value) => {
     setHz(sliderToHz(value));
-  });
-  mountSlider($("left-slider"), () => `${formatHz(state.leftHz)} Hz`, 0, 1000, 1, earToSlider(state.leftHz), (value) => {
-    state.leftHz = sliderToEar(value);
-    state.binauralOn = true;
-    state.preset = matchedPreset();
-    pushAudio();
-    if (engine.source !== "tone") engine.playTone();
-    refresh();
-  });
-  mountSlider($("right-slider"), () => `${formatHz(state.rightHz)} Hz`, 0, 1000, 1, earToSlider(state.rightHz), (value) => {
-    state.rightHz = sliderToEar(value);
-    state.binauralOn = true;
-    state.preset = matchedPreset();
-    pushAudio();
-    if (engine.source !== "tone") engine.playTone();
-    refresh();
   });
   mountSlider($("sens-slider"), () => state.sensitivity.toFixed(1), 0.6, 4, 0.1, state.sensitivity, (value) => {
     state.sensitivity = value;
@@ -406,19 +531,12 @@ function renderMore() {
     if (!button) return;
     setHz(Number(button.dataset.schumann));
   });
-  $("binaural-toggle").addEventListener("click", () => {
-    state.binauralOn = !state.binauralOn;
-    state.preset = matchedPreset();
-    clearHeld();
-    pushAudio();
-    if (state.binauralOn) engine.playTone();
-    refresh();
-  });
   $("tune").addEventListener("click", (event) => {
     const button = event.target.closest("[data-tuning]");
     if (!button) return;
     state.tuning = Number(button.dataset.tuning);
-    syncChord(held.size > 0);
+    releaseHeld();
+    releaseLatched();
     save();
     renderKeyboard();
     refresh();
@@ -481,6 +599,7 @@ function refresh() {
     button.setAttribute("aria-pressed", on ? "true" : "false");
   }
   $("status").textContent = statusText();
+  paintEars();
   if (moreOpen) paintMore();
   if (keysOpen) paintKeys();
 }
@@ -501,44 +620,114 @@ function paintMore() {
     button.classList.toggle("is-on", Number(button.dataset.tuning) === state.tuning);
     button.setAttribute("aria-pressed", Number(button.dataset.tuning) === state.tuning ? "true" : "false");
   }
+  const freq = $("freq-slider");
+  if (freq && document.activeElement !== freq.querySelector("input")) {
+    freq.querySelector("input").value = String(hzToSlider(state.hz));
+    freq.paint();
+  }
+  const sens = $("sens-slider");
+  if (sens) sens.hidden = engine.source !== "mic";
+}
+
+function paintEars() {
+  const beatHz = Math.abs(state.rightHz - state.leftHz);
+  const band = beatBand(beatHz);
+  const beat = $("beat-read");
+  if (beat) beat.textContent = band ? `Beat ${formatHz(beatHz)} Hz · ${band}` : `Beat ${formatHz(beatHz)} Hz`;
+  syncEarSlider("left-slider", state.leftHz);
+  syncEarSlider("right-slider", state.rightHz);
   const toggle = $("binaural-toggle");
   if (toggle) {
     toggle.textContent = state.binauralOn ? "On" : "Off";
     toggle.classList.toggle("is-on", state.binauralOn);
     toggle.setAttribute("aria-pressed", state.binauralOn ? "true" : "false");
   }
-  const beat = $("beat-read");
-  if (beat) {
-    beat.textContent = state.binauralOn
-      ? `Beat ${formatHz(Math.abs(state.rightHz - state.leftHz))} Hz · headphones`
-      : "Left and right ears on different frequencies. Headphones.";
-  }
-  const freq = $("freq-slider");
-  const left = $("left-slider");
-  const right = $("right-slider");
-  if (freq && document.activeElement !== freq.querySelector("input")) {
-    freq.querySelector("input").value = String(hzToSlider(state.hz));
-    freq.paint();
-  }
-  if (left && document.activeElement !== left.querySelector("input")) {
-    left.querySelector("input").value = String(earToSlider(state.leftHz));
-    left.paint();
-  }
-  if (right && document.activeElement !== right.querySelector("input")) {
-    right.querySelector("input").value = String(earToSlider(state.rightHz));
-    right.paint();
-  }
-  const sens = $("sens-slider");
-  if (sens) sens.hidden = engine.source !== "mic";
+}
+
+function syncEarSlider(id, hz) {
+  const label = $(id);
+  if (!label || !label.paint) return;
+  const input = label.querySelector("input");
+  if (input && document.activeElement !== input) input.value = String(hz);
+  label.paint();
 }
 
 function paintKeys() {
-  const semis = new Set(held.values());
+  const mode = state.harmony === "mode" ? modeById(state.modeId) : null;
+  const sounding = soundingSemis();
+  const fingered = fingeredSemis();
+  const light = state.highlightNotes ? sounding : fingered;
   for (const button of document.querySelectorAll(".white-key, .black-key")) {
-    const on = semis.has(Number(button.dataset.semi));
+    const semi = Number(button.dataset.semi);
+    const allowed = !mode || inScale(semi, mode, state.rootPc);
+    const on = allowed && light.some((tone) => pitchClass(tone) === pitchClass(semi));
+    button.dataset.scale = allowed ? "true" : "false";
     button.dataset.on = on ? "true" : "false";
+    button.disabled = !allowed;
     button.setAttribute("aria-pressed", on ? "true" : "false");
   }
+  for (const button of document.querySelectorAll("[data-quality]")) {
+    const on = state.harmony === button.dataset.quality;
+    button.classList.toggle("is-on", on);
+    button.setAttribute("aria-pressed", on ? "true" : "false");
+  }
+  for (const button of document.querySelectorAll("[data-mode]")) {
+    const on = state.harmony === "mode" && state.modeId === button.dataset.mode;
+    button.classList.toggle("is-on", on);
+    button.setAttribute("aria-pressed", on ? "true" : "false");
+  }
+  const tools = $("mode-tools");
+  if (tools) tools.hidden = state.harmony !== "mode";
+  for (const button of document.querySelectorAll("[data-root]")) {
+    const on = Number(button.dataset.root) === state.rootPc;
+    button.classList.toggle("is-on", on);
+    button.setAttribute("aria-pressed", on ? "true" : "false");
+  }
+  const row = $("diatonic");
+  if (row && mode) {
+    const chords = diatonicChords(mode, state.rootPc);
+    if (row.childElementCount !== chords.length) {
+      row.innerHTML = chords.map((chord) => chordButton(String(chord.degree), chord.numeral, chord.subtitle, "data-degree")).join("");
+    }
+    for (const button of row.querySelectorAll("[data-degree]")) {
+      const on = latchedId === `${state.modeId}-${state.rootPc}-${button.dataset.degree}`;
+      button.classList.toggle("is-on", on);
+      button.setAttribute("aria-pressed", on ? "true" : "false");
+    }
+  }
+  const caption = $("harmony-caption");
+  if (caption) caption.textContent = harmonyCaption();
+}
+
+function soundingSemis() {
+  const semis = [];
+  for (const tones of held.values()) semis.push(...tones);
+  semis.push(...latched);
+  return semis;
+}
+
+function fingeredSemis() {
+  const semis = [];
+  for (const tones of held.values()) if (tones.length) semis.push(tones[0]);
+  if (latched.length) semis.push(latched[0]);
+  return semis;
+}
+
+function harmonyCaption() {
+  const low = noteHz(0);
+  const high = noteHz(12);
+  const range = `C ${formatHz(low)} Hz · C ${formatHz(high)} Hz`;
+  if (state.harmony === "mode") {
+    const mode = modeById(state.modeId);
+    return mode ? `${mode.name} from ${noteLabel(state.rootPc)} · ${mode.subtitle}. ${range}` : range;
+  }
+  const quality = qualityById(state.harmony);
+  if (quality.id === "single") return `Single notes. ${range}`;
+  const sounding = soundingSemis();
+  const names = state.highlightNotes && sounding.length
+    ? ` · ${[...new Set(sounding.map((semi) => noteLabel(semi)))].join(" ")}`
+    : "";
+  return `${quality.name} · ${quality.subtitle}${names}. ${range}`;
 }
 
 function paintReadout() {
@@ -576,6 +765,11 @@ function statusText() {
   if (source === "file") {
     return engine.fileName ? `Playing ${engine.fileName} on the water.` : "Reading the file on the water.";
   }
+  if (source === "piano") {
+    if (view.quality === "Dissonant") return "These notes do not share a simple ratio, so the surface keeps shifting.";
+    if (view.quality === "Resonant") return "The chord sits in a stable pattern on the water.";
+    return "The water follows the piano.";
+  }
   if (source === "tone") {
     if (view.quality === "Dissonant") return "These tones do not share a simple ratio, so the surface keeps shifting.";
     if (view.quality === "Still") return "Tone armed, but nothing is reaching the water.";
@@ -601,7 +795,16 @@ function sampleDrive() {
   let beatHz = 0;
   let heard = 0;
   const binauralOnly = state.binauralOn && engine.chord.length === 0 && source === "tone";
-  if (source === "tone") {
+  if (source === "piano") {
+    const funds = engine.fundamentals();
+    if (funds.length) {
+      peaks = partialsFor(funds, "sine");
+      score = consonance(funds.map((hz) => ({ hz, mag: 1 })));
+      heard = Math.min(...funds);
+    }
+    const sensed = reading ? Math.min(1, reading.amp * 2.6) : 0;
+    amp = funds.length ? Math.max(sensed, 0.48) : 0;
+  } else if (source === "tone") {
     if (binauralOnly) {
       const carrier = (state.leftHz + state.rightHz) / 2;
       beatHz = Math.abs(state.rightHz - state.leftHz);
@@ -700,8 +903,8 @@ function setHz(hz) {
   state.hz = clamp(hz, 7.83, 1200);
   if (state.binauralOn) {
     const beat = state.rightHz - state.leftHz;
-    state.leftHz = clamp(state.hz, 40, 1400);
-    state.rightHz = clamp(state.leftHz + beat, 40, 1400);
+    state.leftHz = clamp(state.hz, 40, 1000);
+    state.rightHz = clamp(state.leftHz + beat, 40, 1000);
   }
   state.preset = matchedPreset();
   error = "";
@@ -777,22 +980,16 @@ function stopAll() {
 }
 
 function clearHeld() {
-  held.clear();
+  releaseHeld();
+  releaseLatched();
   engine.setChord([]);
   paintKeys();
 }
 
-function syncChord(play) {
-  const freqs = [...new Set(held.values())].map((semi) => noteHz(semi)).filter((hz) => hz > 0).slice(0, 8);
-  engine.setChord(freqs);
-  if (play && freqs.length) engine.playTone();
-  error = "";
-  refresh();
-}
-
 function shiftOctave(step) {
   state.octave = clamp(state.octave + step, -1, 1);
-  syncChord(held.size > 0);
+  releaseHeld();
+  releaseLatched();
   save();
   renderKeyboard();
 }
@@ -948,8 +1145,8 @@ function loadState() {
     state.fmRatio = clamp(Number(data.fmRatio) || 2, 0.5, 8);
     state.lfoRate = clamp(Number(data.lfoRate) || 0.35, 0.05, 12);
     state.lfoDepth = clamp(Number(data.lfoDepth) || 0, 0, 1);
-    state.leftHz = clamp(Number(data.leftHz) || 200, 40, 1400);
-    state.rightHz = clamp(Number(data.rightHz) || 202, 40, 1400);
+    state.leftHz = clamp(Number(data.leftHz) || 200, 40, 1000);
+    state.rightHz = clamp(Number(data.rightHz) || 202, 40, 1000);
   } catch { /* ignore unreadable settings */ }
 }
 
@@ -981,18 +1178,6 @@ function hzToSlider(hz) {
 function sliderToHz(value) {
   const lo = Math.log(7.83);
   const hi = Math.log(1200);
-  return Math.exp(lo + (value / 1000) * (hi - lo));
-}
-
-function earToSlider(hz) {
-  const lo = Math.log(40);
-  const hi = Math.log(1400);
-  return Math.round(((Math.log(clamp(hz, 40, 1400)) - lo) / (hi - lo)) * 1000);
-}
-
-function sliderToEar(value) {
-  const lo = Math.log(40);
-  const hi = Math.log(1400);
   return Math.exp(lo + (value / 1000) * (hi - lo));
 }
 

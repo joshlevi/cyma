@@ -506,6 +506,44 @@ header {
 
 .white-key[data-on="true"] { background: #e6c27a; }
 
+.white-key[data-scale="false"],
+.black-key[data-scale="false"] {
+  opacity: 0.28;
+}
+
+.harmony {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.harmony .preset {
+  flex: 1 1 5.5rem;
+  min-height: 52px;
+  border-radius: 14px;
+}
+
+.harmony .root-pill {
+  flex: 1 1 2.2rem;
+  min-height: 36px;
+  padding: 0 4px;
+}
+
+.highlight-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.binaural-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .black-key {
   position: absolute;
   z-index: 2;
