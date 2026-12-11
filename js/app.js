@@ -1,4 +1,5 @@
 import { AudioEngine, partialsFor } from "./audio.js";
+import { CHANTS, chantById, chantPartials } from "./chants.js";
 import { beatingHz, consonance } from "./consonance.js";
 import { beatBand } from "./harmony.js";
 import { dbToDrive } from "./pitch.js";
@@ -179,6 +180,11 @@ function template() {
           <p class="beat-read" id="beat-read"></p>
           <p class="hint">Headphones. Both tones drive the dish, so the water shows the acoustic beat.</p>
         </div>
+        <div id="chants">
+          <p class="group-label">Chants</p>
+          <div class="chant-grid" id="chant-list"></div>
+          <p class="hint">Traditional associations, not measured physics.</p>
+        </div>
         <div class="row row-2" id="capture">
           <button type="button" class="pill" id="snapshot" aria-label="Save a PNG snapshot">Snapshot</button>
           <button type="button" class="pill" id="record" aria-label="Record video" aria-pressed="false">${icon("dot")} Record</button>
@@ -203,6 +209,14 @@ function bind() {
       <strong>${p.name}</strong>
       <em>${p.beat} Hz beat</em>
       <small>${p.use}</small>
+    </button>
+  `).join("");
+  $("chant-list").innerHTML = CHANTS.map((chant) => `
+    <button type="button" class="preset" data-chant="${chant.id}" aria-pressed="false"
+      aria-label="${chant.name}, ${formatHz(chant.hz)} Hz, ${chant.detail}">
+      <strong>${chant.name}</strong>
+      <em>${formatHz(chant.hz)} Hz</em>
+      <small>${chant.detail}</small>
     </button>
   `).join("");
   renderMore();
@@ -243,6 +257,16 @@ function bind() {
     if (!button) return;
     const preset = PRESETS.find((item) => item.id === button.dataset.preset);
     if (preset) applyPreset(preset);
+  });
+  $("chant-list").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-chant]");
+    if (!button) return;
+    const chant = chantById(button.dataset.chant);
+    if (chant) {
+      error = "";
+      engine.playChant(chant);
+      refresh();
+    }
   });
   mountSlider($("left-slider"), () => `${formatHz(state.leftHz)} Hz`, 40, 1000, 0.1, state.leftHz, (value) => {
     state.leftHz = clamp(value, 40, 1000);
@@ -366,6 +390,11 @@ function refresh() {
   $("more").classList.toggle("is-on", moreOpen);
   $("more").classList.toggle("is-open", moreOpen);
   $("more-panel").hidden = !moreOpen;
+  for (const button of document.querySelectorAll("[data-chant]")) {
+    const on = !!(engine.chant && engine.chant.id === button.dataset.chant);
+    button.classList.toggle("is-on", on);
+    button.setAttribute("aria-pressed", on ? "true" : "false");
+  }
   $("stage-bar").hidden = !full;
   $("tools").hidden = full;
   $("stage").classList.toggle("is-full", full);
@@ -481,6 +510,12 @@ function statusText() {
   if (source === "file") {
     return engine.fileName ? `Playing ${engine.fileName} on the water.` : "Reading the file on the water.";
   }
+  if (source === "chant" && engine.chant) {
+    const sung = engine.chant.octaves
+      ? ` Voiced an octave lower so it stays a voice. The water uses ${formatHz(engine.chant.hz)} Hz.`
+      : "";
+    return `${engine.chant.name} · ${formatHz(engine.chant.hz)} Hz.${sung}`;
+  }
   if (source === "tone") {
     if (view.quality === "Dissonant") return "These tones do not share a simple ratio, so the surface keeps shifting.";
     if (view.quality === "Still") return "Tone armed, but nothing is reaching the water.";
@@ -533,6 +568,12 @@ function sampleDrive() {
         heard = funds[0];
       }
     }
+    const sensed = reading ? Math.min(1, reading.amp * 2.6) : 0;
+    amp = state.volume > 0.02 ? faradayAmp(sensed, 0.42) : 0;
+  } else if (source === "chant" && engine.chant) {
+    peaks = chantPartials(engine.chant, engine.chantAge());
+    score = consonance(peaks);
+    heard = engine.chant.hz;
     const sensed = reading ? Math.min(1, reading.amp * 2.6) : 0;
     amp = state.volume > 0.02 ? faradayAmp(sensed, 0.42) : 0;
   } else if (source === "mic" && reading) {

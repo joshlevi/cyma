@@ -459,6 +459,17 @@ header {
   font-variant-numeric: tabular-nums;
 }
 
+.chant-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chant-grid .preset {
+  flex: 1 1 5.6rem;
+  min-height: 52px;
+}
+
 .file-pick {
   position: relative;
   overflow: hidden;

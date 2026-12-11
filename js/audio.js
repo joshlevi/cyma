@@ -1,3 +1,4 @@
+import { vowelShape, voiceHz } from "./chants.js";
 import {
   chooseFundamental,
   collectPeaks,
@@ -81,6 +82,9 @@ export class AudioEngine {
     };
     this.source = "idle";
     this.fileName = "";
+    this.chant = null;
+    this.chantTimer = 0;
+    this.chantStarted = 0;
     this.buffer = null;
     this.ticket = 0;
     this.ctx = null;
@@ -113,6 +117,7 @@ export class AudioEngine {
   playTone() {
     this.ticket += 1;
     this.arm();
+    this.stopChant();
     this.releaseMic();
     this.stopFileNode();
     this.source = "tone";
@@ -123,6 +128,7 @@ export class AudioEngine {
   async listen() {
     this.arm();
     const ticket = ++this.ticket;
+    this.stopChant();
     this.stopFileNode();
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       const missing = new Error("Microphone is unavailable");
@@ -163,6 +169,7 @@ export class AudioEngine {
   async loadFile(file) {
     this.arm();
     const ticket = ++this.ticket;
+    this.stopChant();
     const ctx = this.ctx;
     if (!ctx) return null;
     const raw = await file.arrayBuffer();
@@ -178,6 +185,7 @@ export class AudioEngine {
 
   rest() {
     this.ticket += 1;
+    this.stopChant();
     this.releaseMic();
     this.stopFileNode();
     this.source = "idle";
@@ -320,8 +328,126 @@ export class AudioEngine {
     this.modGain = modGain;
     this.lfo = lfo;
     this.lfoGain = lfoGain;
-
+    this.buildVoice();
     this.applyMix();
+  }
+
+  buildVoice() {
+    const ctx = this.ctx;
+    const osc = ctx.createOscillator();
+    osc.type = "sawtooth";
+    osc.frequency.value = 136.1;
+    const vibrato = ctx.createOscillator();
+    const vibratoGain = ctx.createGain();
+    vibrato.frequency.value = 5.1;
+    vibratoGain.gain.value = 0;
+    vibrato.connect(vibratoGain);
+    vibratoGain.connect(osc.frequency);
+    vibrato.start();
+    osc.start();
+    const source = ctx.createGain();
+    source.gain.value = 1;
+    osc.connect(source);
+    const breath = ctx.createBufferSource();
+    const noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+    const data = noise.getChannelData(0);
+    for (let i = 0; i < data.length; i += 1) data[i] = Math.random() * 2 - 1;
+    breath.buffer = noise;
+    breath.loop = true;
+    const breathFilter = ctx.createBiquadFilter();
+    breathFilter.type = "bandpass";
+    breathFilter.frequency.value = 1800;
+    breathFilter.Q.value = 0.6;
+    const breathGain = ctx.createGain();
+    breathGain.gain.value = 0;
+    breath.connect(breathFilter);
+    breathFilter.connect(breathGain);
+    breath.start();
+    const formants = [0, 1, 2].map(() => {
+      const filter = ctx.createBiquadFilter();
+      filter.type = "bandpass";
+      filter.frequency.value = 700;
+      filter.Q.value = 7;
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      source.connect(filter);
+      breathGain.connect(filter);
+      filter.connect(gain);
+      return { filter, gain };
+    });
+    const chantGain = ctx.createGain();
+    chantGain.gain.value = 0;
+    formants.forEach((formant) => formant.gain.connect(chantGain));
+    chantGain.connect(this.synthGain);
+    this.voiceOsc = osc;
+    this.vibratoGain = vibratoGain;
+    this.breathGain = breathGain;
+    this.formants = formants;
+    this.chantGain = chantGain;
+  }
+
+  playChant(chant) {
+    this.arm();
+    if (!this.voiceOsc || !chant) return;
+    if (this.chant && this.chant.id === chant.id) {
+      this.rest();
+      return;
+    }
+    this.ticket += 1;
+    this.releaseMic();
+    this.stopFileNode();
+    this.stopChant();
+    const voiced = voiceHz(chant.hz);
+    this.chant = { ...chant, sounding: voiced.sounding, octaves: voiced.octaves };
+    this.chantStarted = this.ctx.currentTime;
+    this.source = "chant";
+    this.route(this.synthGain, true);
+    this.applyChant(true);
+    this.chantTimer = window.setInterval(() => this.applyChant(true), 80);
+  }
+
+  chantAge() {
+    if (!this.chant || !this.ctx) return 0;
+    return Math.max(0, this.ctx.currentTime - this.chantStarted);
+  }
+
+  applyChant(on) {
+    if (!this.ctx || !this.chantGain || !this.chant) return;
+    const now = this.ctx.currentTime;
+    if (!on) {
+      this.chantGain.gain.setTargetAtTime(0, now, 0.28);
+      this.breathGain.gain.setTargetAtTime(0, now, 0.2);
+      this.vibratoGain.gain.setTargetAtTime(0, now, 0.1);
+      return;
+    }
+    const shape = vowelShape(this.chant.vowel, this.chantAge());
+    const sounding = this.chant.sounding;
+    this.voiceOsc.frequency.setValueAtTime(sounding, now);
+    this.vibratoGain.gain.setTargetAtTime(sounding * 0.004, now, 0.2);
+    const centers = [shape.f1, shape.f2, shape.f3];
+    const levels = [0.72, 0.5 * shape.open + 0.12, 0.28 * shape.open];
+    this.formants.forEach((formant, index) => {
+      formant.filter.frequency.setTargetAtTime(centers[index], now, 0.08);
+      formant.filter.Q.setTargetAtTime(shape.q, now, 0.08);
+      const nasalCut = index === 0 ? 1 : 1 - 0.72 * shape.nasal;
+      formant.gain.gain.setTargetAtTime(levels[index] * nasalCut, now, 0.08);
+    });
+    this.breathGain.gain.setTargetAtTime(0.015 + 0.02 * (1 - shape.nasal), now, 0.2);
+    this.chantGain.gain.setTargetAtTime(this.params.volume * 0.62, now, 0.32);
+  }
+
+  stopChant() {
+    if (this.chantTimer) {
+      window.clearInterval(this.chantTimer);
+      this.chantTimer = 0;
+    }
+    if (this.chant && this.ctx && this.chantGain) {
+      const now = this.ctx.currentTime;
+      this.chantGain.gain.setTargetAtTime(0, now, 0.32);
+      if (this.breathGain) this.breathGain.gain.setTargetAtTime(0, now, 0.2);
+      if (this.vibratoGain) this.vibratoGain.gain.setTargetAtTime(0, now, 0.1);
+    }
+    this.chant = null;
   }
 
   applyMix() {

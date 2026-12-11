@@ -5,6 +5,7 @@ import { mandalaFolds, mandalaRings, planMandala } from "./js/mandala.js";
 import { displayRings, dispersionK, micPatternLevel, planModes, responseFrequency, surfaceHeight } from "./js/physics.js";
 import { analyzeBuffer } from "./js/analyze.js";
 import { chooseFundamental, collectPeaks, magnitudeDb, noiseFloor, yinPitch } from "./js/pitch.js";
+import { CHANTS, chantById, chantPartials, omBlend, voiceHz } from "./js/chants.js";
 import { beatBand } from "./js/harmony.js";
 
 const tone = consonance([{ hz: 440, mag: 1 }]);
@@ -85,6 +86,39 @@ const noisy = analyzeBuffer({
 assert.ok(noisy.centroid > 1500, `noise centroid ${noisy.centroid}`);
 assert.notEqual(noisy.harmonic, "Mostly harmonic");
 
+const expectedHz = {
+  "om-136": 136.1,
+  "om-432": 432,
+  lam: 396,
+  vam: 417,
+  ram: 528,
+  yam: 639,
+  ham: 741,
+  "om-ajna": 852,
+  ah: 528,
+  hu: 432,
+};
+for (const chant of CHANTS) {
+  assert.equal(chant.hz, expectedHz[chant.id], chant.id);
+  assert.ok(chant.source && chant.source.length > 20, chant.id);
+  const partials = chantPartials(chant, 1);
+  assert.ok(Math.abs(partials[0].hz - chant.hz) < 0.001, `${chant.id} partial ${partials[0].hz}`);
+  assert.ok(partials[1].hz > partials[0].hz);
+}
+assert.equal(voiceHz(528).sounding, 528);
+assert.equal(voiceHz(136.1).octaves, 0);
+assert.ok(Math.abs(voiceHz(639).sounding - 319.5) < 0.01);
+assert.equal(voiceHz(741).octaves, 1);
+assert.equal(voiceHz(852).octaves, 1);
+const early = omBlend(1);
+const mid = omBlend(4);
+const late = omBlend(7);
+assert.ok(early.a > early.u && early.a > early.m, JSON.stringify(early));
+assert.ok(mid.u > mid.a && mid.u > mid.m, JSON.stringify(mid));
+assert.ok(late.m > late.u && late.m > late.a, JSON.stringify(late));
+const openOm = chantPartials(chantById("om-136"), 1);
+const nasalOm = chantPartials(chantById("om-136"), 7);
+assert.notEqual(openOm[2].mag.toFixed(3), nasalOm[2].mag.toFixed(3));
 assert.equal(beatBand(2), "Delta");
 assert.equal(beatBand(6), "Theta");
 assert.equal(beatBand(10), "Alpha");
