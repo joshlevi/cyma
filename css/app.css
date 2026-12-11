@@ -537,6 +537,19 @@ header {
   font-size: 12px;
 }
 
+.mic-pitch {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+}
+
+#mic-spectrum {
+  width: 100%;
+  height: 42px;
+  border-radius: 8px;
+  background: #100e0c;
+}
+
 .binaural-head {
   display: flex;
   align-items: center;

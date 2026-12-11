@@ -27,7 +27,7 @@ export class WaterView {
     this.ang = new Float32Array(SIZE * SIZE);
     this.profile = new Float32Array(PROFILE);
     this.j0 = new Float32Array(PROFILE);
-    this.modeProfiles = [new Float32Array(PROFILE), new Float32Array(PROFILE), new Float32Array(PROFILE)];
+    this.modeProfiles = Array.from({ length: 5 }, () => new Float32Array(PROFILE));
     this.time = 0;
     this.label = "Still";
     this.width = 0;

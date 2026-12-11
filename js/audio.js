@@ -1,6 +1,47 @@
 import { PianoSynth } from "./piano.js";
+import {
+  chooseFundamental,
+  collectPeaks,
+  noiseFloor,
+  rmsOf,
+  yinPitch,
+} from "./pitch.js";
 
 const MAX_VOICES = 8;
+
+function promoteFundamental(peaks, count, hz) {
+  if (!(hz > 0) || !count) return count;
+  let match = -1;
+  for (let i = 0; i < count; i += 1) {
+    if (Math.abs(peaks[i].hz - hz) / hz < 0.035) {
+      match = i;
+      break;
+    }
+  }
+  if (match > 0) {
+    const swapHz = peaks[0].hz;
+    const swapMag = peaks[0].mag;
+    const swapDb = peaks[0].db;
+    peaks[0].hz = peaks[match].hz;
+    peaks[0].mag = peaks[match].mag;
+    peaks[0].db = peaks[match].db;
+    peaks[match].hz = swapHz;
+    peaks[match].mag = swapMag;
+    peaks[match].db = swapDb;
+    return count;
+  }
+  if (match === 0) return count;
+  const limit = Math.min(peaks.length, count + 1);
+  for (let i = limit - 1; i > 0; i -= 1) {
+    peaks[i].hz = peaks[i - 1].hz;
+    peaks[i].mag = peaks[i - 1].mag;
+    peaks[i].db = peaks[i - 1].db;
+  }
+  peaks[0].hz = hz;
+  peaks[0].db = count ? peaks[1].db : -20;
+  peaks[0].mag = 0.85;
+  return limit;
+}
 
 export function partialsFor(freqs, wave) {
   const acc = [];
@@ -189,66 +230,44 @@ export class AudioEngine {
 
   read() {
     const analyser = this.analyser;
-    const freq = this.freq;
-    const time = this.time;
-    const bins = this.candBin;
-    const mags = this.candMag;
+    const time = this.timeF;
+    const db = this.freqDb;
     const peaks = this.peakOut;
-    if (!analyser || !freq || !time || !bins || !peaks) return null;
-    analyser.getByteFrequencyData(freq);
-    analyser.getByteTimeDomainData(time);
-    let sum = 0;
-    for (let i = 0; i < time.length; i += 1) {
-      const v = (time[i] - 128) / 128;
-      sum += v * v;
+    const result = this.readResult;
+    if (!analyser || !time || !db || !peaks || !result) return null;
+    analyser.getFloatTimeDomainData(time);
+    analyser.getFloatFrequencyData(db);
+    const rate = analyser.context.sampleRate;
+    const binHz = rate / analyser.fftSize;
+    const yinLength = Math.min(2048, time.length);
+    const yin = yinPitch(time, rate, this.yinDiff, time.length - yinLength, yinLength);
+    const floor = noiseFloor(db, binHz, this.floorScratch);
+    const count = collectPeaks(db, binHz, peaks, floor);
+    const hz = chooseFundamental(yin.hz, yin.clarity, peaks, count, db, binHz);
+    const ordered = promoteFundamental(peaks, count, hz);
+    const rms = rmsOf(time, time.length - yinLength, yinLength);
+    this.fillSpectrum(db, binHz);
+    result.hz = hz;
+    result.amp = Math.min(1, rms * 3.6);
+    result.rms = rms;
+    result.rmsDb = 20 * Math.log10(Math.max(rms, 1e-8));
+    result.peaks = peaks;
+    result.count = ordered;
+    result.clarity = yin.clarity;
+    result.spectrum = this.bars;
+    return result;
+  }
+
+  fillSpectrum(db, binHz) {
+    const bars = this.bars;
+    const minF = Math.log(70);
+    const maxF = Math.log(4500);
+    for (let i = 0; i < bars.length; i += 1) {
+      const freq = Math.exp(minF + ((maxF - minF) * i) / (bars.length - 1));
+      const idx = Math.max(1, Math.min(db.length - 1, Math.round(freq / binHz)));
+      const norm = (db[idx] + 78) / 66;
+      bars[i] = norm <= 0 ? 0 : norm >= 1 ? 255 : (norm * 255) | 0;
     }
-    const amp = Math.min(1, Math.sqrt(sum / time.length) * 3.6);
-    const binHz = analyser.context.sampleRate / analyser.fftSize;
-    const start = Math.max(1, Math.floor(30 / binHz));
-    const end = Math.min(freq.length - 2, Math.floor(5000 / binHz));
-    let count = 0;
-    for (let i = start; i < end; i += 1) {
-      const mag = freq[i];
-      if (mag < 18 || mag < freq[i - 1] || mag <= freq[i + 1]) continue;
-      const norm = mag / 255;
-      if (count === 12 && norm <= mags[11]) continue;
-      if (count < 12) count += 1;
-      let slot = count - 1;
-      while (slot > 0 && norm > mags[slot - 1]) {
-        bins[slot] = bins[slot - 1];
-        mags[slot] = mags[slot - 1];
-        slot -= 1;
-      }
-      bins[slot] = i;
-      mags[slot] = norm;
-    }
-    let kept = 0;
-    for (let n = 0; n < count && kept < peaks.length; n += 1) {
-      const i = bins[n];
-      const rough = i * binHz;
-      let close = false;
-      for (let k = 0; k < kept; k += 1) {
-        if (Math.abs(peaks[k].hz - rough) < 28) {
-          close = true;
-          break;
-        }
-      }
-      if (close) continue;
-      const left = freq[i - 1];
-      const mid = freq[i];
-      const right = freq[i + 1];
-      const denom = left - 2 * mid + right;
-      const shift = denom === 0 ? 0 : (0.5 * (left - right)) / denom;
-      const peak = peaks[kept];
-      peak.hz = (i + shift) * binHz;
-      peak.mag = mags[n];
-      kept += 1;
-    }
-    for (let i = kept; i < peaks.length; i += 1) {
-      peaks[i].hz = 0;
-      peaks[i].mag = 0;
-    }
-    return { hz: kept ? peaks[0].hz : 0, amp, peaks, count: kept };
   }
 
   recordStream() {
@@ -261,14 +280,25 @@ export class AudioEngine {
     const ctx = new AudioCtx();
     this.ctx = ctx;
     const analyser = ctx.createAnalyser();
-    analyser.fftSize = 2048;
-    analyser.smoothingTimeConstant = 0.15;
+    analyser.fftSize = 4096;
+    analyser.smoothingTimeConstant = 0.05;
     this.analyser = analyser;
-    this.freq = new Uint8Array(analyser.frequencyBinCount);
-    this.time = new Uint8Array(analyser.fftSize);
-    this.candBin = new Int16Array(12);
-    this.candMag = new Float32Array(12);
-    this.peakOut = Array.from({ length: 6 }, () => ({ hz: 0, mag: 0 }));
+    this.timeF = new Float32Array(analyser.fftSize);
+    this.freqDb = new Float32Array(analyser.frequencyBinCount);
+    this.yinDiff = new Float32Array(2048);
+    this.floorScratch = new Float32Array(1024);
+    this.peakOut = Array.from({ length: 6 }, () => ({ hz: 0, mag: 0, db: -Infinity }));
+    this.bars = new Uint8Array(40);
+    this.readResult = {
+      hz: 0,
+      amp: 0,
+      rms: 0,
+      rmsDb: -80,
+      peaks: this.peakOut,
+      count: 0,
+      clarity: 0,
+      spectrum: this.bars,
+    };
 
     const input = ctx.createGain();
     const monitor = ctx.createGain();

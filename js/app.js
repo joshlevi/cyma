@@ -14,6 +14,7 @@ import {
   voicingFromKey,
   beatBand,
 } from "./harmony.js";
+import { dbToDrive } from "./pitch.js";
 import { micPatternLevel } from "./physics.js";
 import { WaterView } from "./water.js";
 
@@ -90,6 +91,10 @@ const state = {
 
 let latched = [];
 let latchedId = "";
+const micHold = Array.from({ length: 6 }, () => ({ hz: 0, mag: 0, db: -99 }));
+let micHoldCount = 0;
+let micHoldHz = 0;
+let micEnv = 0;
 
 const engine = new AudioEngine();
 const held = new Map();
@@ -178,6 +183,11 @@ function template() {
       </div>
       <section class="tools" id="tools">
         <p class="status" id="status"></p>
+        <div id="mic-readout" hidden>
+          <p class="mic-pitch" id="mic-pitch"></p>
+          <p class="hint" id="mic-partials"></p>
+          <canvas id="mic-spectrum" width="640" height="42" aria-hidden="true"></canvas>
+        </div>
         <div class="chakras" id="chakras"></div>
         <div class="row row-5" id="sources">
           <button type="button" class="pill" id="mic" aria-label="Microphone">${icon("mic")} Mic</button>
@@ -748,6 +758,7 @@ function paintReadout() {
   figure.textContent = view.figure;
   meter.style.width = `${Math.round(view.amp * 100)}%`;
   meter.style.background = cssColor(view.color);
+  paintMicReadout();
   const status = $("status");
   if (status && status.textContent !== statusText()) status.textContent = statusText();
   const source = engine.source;
@@ -759,9 +770,12 @@ function statusText() {
   if (error) return error;
   const source = engine.source;
   if (source === "mic") {
+    if (view.silent) return "Listening. The water holds until a tone rises above the noise.";
+    if (view.quality === "Dissonant") return "The spectrum is inharmonic, so the surface keeps shifting.";
+    if (view.quality === "Resonant") return "A steady tone. The water is holding its figure.";
     return view.layer
       ? `${view.layer} · ${formatHz(view.layerHz || view.hz)} Hz`
-      : "Listening. A steady tone settles into a figure. A rough one keeps moving.";
+      : "The water is following the microphone.";
   }
   if (source === "file") {
     return engine.fileName ? `Playing ${engine.fileName} on the water.` : "Reading the file on the water.";
@@ -790,6 +804,10 @@ function statusText() {
 function sampleDrive() {
   const reading = engine.read();
   const source = engine.source;
+  if (source !== "mic") {
+    micEnv = 0;
+    micHoldHz = 0;
+  }
   let peaks = [];
   let amp = 0;
   let score = 1;
@@ -828,14 +846,32 @@ function sampleDrive() {
     const sensed = reading ? Math.min(1, reading.amp * 2.6) : 0;
     amp = state.volume > 0.02 ? Math.max(sensed, 0.42) : 0;
   } else if (source === "mic" && reading) {
-    const scaled = Math.min(1, reading.amp * state.sensitivity);
-    const level = micPatternLevel(scaled);
-    if (level > 0 && reading.count > 0) {
-      peaks = reading.peaks;
-      amp = level;
-      score = consonance(reading.peaks);
-      heard = reading.hz;
-      beatHz = clusterBeat(reading.peaks);
+    const sensed = reading.rms * (state.sensitivity / 1.8);
+    const drive = dbToDrive(20 * Math.log10(Math.max(sensed, 1e-8)));
+    micEnv += (drive - micEnv) * (drive > micEnv ? 0.45 : 0.1);
+    const voiced = reading.hz > 0 && reading.count > 0 && drive >= 0.08;
+    if (voiced) {
+      micHoldHz = reading.hz;
+      micHoldCount = Math.min(reading.count, micHold.length);
+      for (let i = 0; i < micHoldCount; i += 1) {
+        micHold[i].hz = reading.peaks[i].hz;
+        micHold[i].mag = reading.peaks[i].mag;
+        micHold[i].db = reading.peaks[i].db;
+      }
+      for (let i = micHoldCount; i < micHold.length; i += 1) {
+        micHold[i].hz = 0;
+        micHold[i].mag = 0;
+      }
+    } else if (micEnv < 0.06) {
+      micHoldHz = 0;
+      micHoldCount = 0;
+    }
+    if (micHoldHz > 0 && micHoldCount > 0) {
+      peaks = micHold;
+      amp = micPatternLevel(micEnv);
+      score = consonance(micHold);
+      heard = micHoldHz;
+      beatHz = clusterBeat(micHold);
     }
   } else if (source !== "idle" && reading && reading.count > 0) {
     const scaled = Math.min(1, reading.amp * 1.5);
@@ -863,7 +899,55 @@ function sampleDrive() {
     layer,
     layerHz: layer ? hz : 0,
     quality: qualityOf(hz, silent ? 1 : score, silent),
+    partials: source === "mic" && !silent ? partialLine(peaks) : "",
+    spectrum: source === "mic" && reading ? reading.spectrum : null,
   };
+}
+
+function partialLine(peaks) {
+  const parts = [];
+  for (let i = 0; i < peaks.length && parts.length < 4; i += 1) {
+    if (peaks[i].mag > 0.05 && peaks[i].hz > 0) parts.push(`${formatHz(peaks[i].hz)} Hz`);
+  }
+  return parts.join(" · ");
+}
+
+function paintMicReadout() {
+  const box = $("mic-readout");
+  if (!box) return;
+  const show = engine.source === "mic";
+  box.hidden = !show;
+  if (!show) return;
+  const pitch = $("mic-pitch");
+  const partials = $("mic-partials");
+  if (view.silent) {
+    if (pitch) pitch.textContent = "Listening";
+    if (partials) partials.textContent = "No tone above the noise floor.";
+  } else {
+    const note = view.hz > 16 ? noteName(view.hz, state.tuning) : null;
+    if (pitch) {
+      pitch.textContent = note
+        ? `${formatHz(view.hz)} Hz · ${note.note} ${signed(note.cents)}`
+        : `${formatHz(view.hz)} Hz`;
+    }
+    if (partials) partials.textContent = view.partials ? `Partials ${view.partials}` : "";
+  }
+  const canvas = $("mic-spectrum");
+  const bars = view.spectrum;
+  if (!canvas || !bars) return;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  const w = canvas.width;
+  const h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+  ctx.fillStyle = "#100e0c";
+  ctx.fillRect(0, 0, w, h);
+  const slot = w / bars.length;
+  ctx.fillStyle = "#e0b15a";
+  for (let i = 0; i < bars.length; i += 1) {
+    const bh = (bars[i] / 255) * (h - 4);
+    ctx.fillRect(i * slot + 1, h - 2 - bh, Math.max(1, slot - 2), bh);
+  }
 }
 
 function clusterBeat(peaks) {

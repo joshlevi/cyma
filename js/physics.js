@@ -62,7 +62,7 @@ export function symmetryOrder(rings) {
 export function planModes(peaks, amplitude, consonance, time) {
   const src = (peaks || [])
     .filter((p) => p && p.hz > 3 && p.mag > 0.06)
-    .slice(0, 3);
+    .slice(0, 5);
   if (!src.length || amplitude < FARADAY_THRESHOLD) {
     return { modes: [], turb: 0, faraday: false };
   }

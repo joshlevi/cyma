@@ -3,6 +3,7 @@ import { consonance } from "./js/consonance.js";
 import { displayRings, dispersionK, micPatternLevel, planModes } from "./js/physics.js";
 import { analyzeBuffer } from "./js/analyze.js";
 import { partialFrequency } from "./js/piano.js";
+import { chooseFundamental, collectPeaks, magnitudeDb, noiseFloor, yinPitch } from "./js/pitch.js";
 import { beatBand, diatonicChords, modeById, qualityById, voicingFromKey } from "./js/harmony.js";
 
 const tone = consonance([{ hz: 440, mag: 1 }]);
@@ -107,7 +108,41 @@ const clash = consonance([{ hz: 261.63, mag: 1 }, { hz: 369.99, mag: 1 }]);
 assert.ok(major > 0.75, `major triad ${major}`);
 assert.ok(clash < major, `tritone ${clash} vs major ${major}`);
 
+const pitchN = 4096;
+const pitchDiff = new Float32Array(pitchN);
+const pitchErrors = {};
+for (const freq of [110, 220.5, 440, 1000]) {
+  const samples = new Float32Array(pitchN);
+  for (let i = 0; i < pitchN; i += 1) samples[i] = Math.sin((2 * Math.PI * freq * i) / rate);
+  const yin = yinPitch(samples, rate, pitchDiff, pitchN - 2048, 2048);
+  const db = magnitudeDb(samples);
+  const binHz = rate / pitchN;
+  const found = Array.from({ length: 6 }, () => ({ hz: 0, db: -Infinity, mag: 0 }));
+  const count = collectPeaks(db, binHz, found, noiseFloor(db, binHz, new Float32Array(1024)));
+  const hz = chooseFundamental(yin.hz, yin.clarity, found, count, db, binHz);
+  const err = Math.abs(hz - freq);
+  pitchErrors[freq] = Number(err.toFixed(3));
+  assert.ok(err <= 0.5, `${freq} Hz estimated as ${hz} (err ${err})`);
+}
+const chord = new Float32Array(pitchN);
+for (let i = 0; i < pitchN; i += 1) {
+  const t = i / rate;
+  chord[i] = 0.5 * Math.sin(2 * Math.PI * 440 * t) + 0.45 * Math.sin(2 * Math.PI * 554.37 * t);
+}
+const chordDb = magnitudeDb(chord);
+const chordBin = rate / pitchN;
+const chordPeaks = Array.from({ length: 6 }, () => ({ hz: 0, db: -Infinity, mag: 0 }));
+const chordCount = collectPeaks(chordDb, chordBin, chordPeaks, noiseFloor(chordDb, chordBin, new Float32Array(1024)));
+const chordHz = chooseFundamental(yinPitch(chord, rate, pitchDiff, pitchN - 2048, 2048).hz, 1, chordPeaks, chordCount, chordDb, chordBin);
+assert.ok(Math.abs(chordHz - 440) < 1.5, `chord fundamental ${chordHz}`);
+assert.ok(chordPeaks.some((peak) => Math.abs(peak.hz - 554.37) < 1.5), JSON.stringify(chordPeaks.slice(0, chordCount)));
+const hiss = new Float32Array(pitchN);
+for (let i = 0; i < pitchN; i += 1) hiss[i] = Math.random() * 2 - 1;
+const hissYin = yinPitch(hiss, rate, pitchDiff, pitchN - 2048, 2048);
+assert.equal(hissYin.hz, 0);
+
 console.log("selfcheck ok", {
+  pitchErrors,
   fifth: fifth.toFixed(3),
   tritone: tritone.toFixed(3),
   semitone: semitone.toFixed(3),
