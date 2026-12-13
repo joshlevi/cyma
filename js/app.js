@@ -160,7 +160,7 @@ function template() {
           <button type="button" class="pill" id="mic" aria-label="Microphone">${icon("mic")} Mic</button>
           <button type="button" class="pill" id="tone" aria-label="Tone">Tone</button>
           <label class="pill file-pick" id="examine" aria-label="Upload audio">
-            Upload
+            UPLOAD
             <input id="file" type="file" accept="audio/*,.mp3,.wav,.wave,.m4a,.aac,.ogg,.flac" />
           </label>
           <button type="button" class="pill" id="more" aria-label="More controls">${icon("chevron")}</button>
