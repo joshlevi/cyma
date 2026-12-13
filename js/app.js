@@ -1,6 +1,6 @@
 import { AudioEngine, partialsFor } from "./audio.js";
 import { CHANTS, chantById, chantPartials } from "./chants.js";
-import { beatingHz, consonance } from "./consonance.js";
+import { consonance } from "./consonance.js";
 import { beatBand } from "./harmony.js";
 import { dbToDrive } from "./pitch.js";
 import { micPatternLevel } from "./physics.js";
