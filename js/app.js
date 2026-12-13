@@ -155,8 +155,8 @@ function template() {
         <div class="row row-4" id="sources">
           <button type="button" class="pill" id="mic" aria-label="Microphone">${icon("mic")} Mic</button>
           <button type="button" class="pill" id="tone" aria-label="Tone">Tone</button>
-          <label class="pill file-pick" id="examine">
-            Choose File
+          <label class="pill file-pick" id="examine" aria-label="Upload sound file, wave, or an MP3 to observe a song.">
+            Upload sound file, wave, or an MP3 to observe a song.
             <input id="file" type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.flac" />
           </label>
           <button type="button" class="pill" id="more" aria-label="More controls">${icon("chevron")}</button>
