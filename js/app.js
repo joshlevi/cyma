@@ -138,6 +138,10 @@ function template() {
       </header>
       <div class="stage" id="stage">
         <canvas id="view" aria-label="Water surface"></canvas>
+        <div class="capture-controls" aria-label="Capture">
+          <button type="button" class="capture-btn" id="snapshot" aria-label="Save snapshot" title="Save snapshot">${icon("camera")}</button>
+          <button type="button" class="capture-btn" id="record" aria-label="Record video" title="Record video" aria-pressed="false">${icon("video")}</button>
+        </div>
         <div class="stage-bar" id="stage-bar" hidden>
           <button type="button" class="stage-btn" id="stage-mic">${icon("mic")} Mic</button>
           <button type="button" class="stage-btn stop is-on" id="stage-stop">${icon("stop")} Stop</button>
@@ -155,9 +159,9 @@ function template() {
         <div class="row row-4" id="sources">
           <button type="button" class="pill" id="mic" aria-label="Microphone">${icon("mic")} Mic</button>
           <button type="button" class="pill" id="tone" aria-label="Tone">Tone</button>
-          <label class="pill file-pick" id="examine" aria-label="Upload sound file, wave, or an MP3 to observe a song.">
-            Upload sound file, wave, or an MP3 to observe a song.
-            <input id="file" type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.flac" />
+          <label class="pill file-pick" id="examine" aria-label="Upload audio">
+            Upload
+            <input id="file" type="file" accept="audio/*,.mp3,.wav,.wave,.m4a,.aac,.ogg,.flac" />
           </label>
           <button type="button" class="pill" id="more" aria-label="More controls">${icon("chevron")}</button>
         </div>
@@ -177,10 +181,6 @@ function template() {
           <p class="group-label">Chants</p>
           <div class="chant-grid" id="chant-list"></div>
           <p class="hint">Traditional associations, not measured physics.</p>
-        </div>
-        <div class="row row-2" id="capture">
-          <button type="button" class="pill" id="snapshot" aria-label="Save a PNG snapshot">Snapshot</button>
-          <button type="button" class="pill" id="record" aria-label="Record video" aria-pressed="false">${icon("dot")} Record</button>
         </div>
         <div class="panel" id="more-panel" hidden></div>
       </section>
@@ -829,7 +829,8 @@ async function toggleRecord() {
       button.classList.remove("is-recording");
       button.setAttribute("aria-pressed", "false");
       button.setAttribute("aria-label", "Record video");
-      button.innerHTML = `${icon("dot")} Record`;
+      button.innerHTML = icon("video");
+      button.title = "Record video";
       recorder = null;
     };
     recorder.start(200);
@@ -837,7 +838,8 @@ async function toggleRecord() {
     button.classList.add("is-recording");
     button.setAttribute("aria-pressed", "true");
     button.setAttribute("aria-label", "Stop recording");
-    button.innerHTML = `${icon("dot")} Stop`;
+    button.innerHTML = icon("stop");
+    button.title = "Stop recording";
   } catch {
     error = "Couldn't start a recording in this browser.";
     refresh();
@@ -999,7 +1001,8 @@ function icon(name) {
   if (name === "full") return `<svg ${common}><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>`;
   if (name === "close") return `<svg ${common}><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></svg>`;
   if (name === "stop") return `<svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="1.5" fill="currentColor"/></svg>`;
-  if (name === "dot") return `<i class="record-dot" aria-hidden="true"></i>`;
+  if (name === "camera") return `<svg ${common}><path d="M14.5 4 16 7h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h3l1.5-3h5Z"/><circle cx="12" cy="13" r="4"/></svg>`;
+  if (name === "video") return `<svg ${common}><rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3Z"/></svg>`;
   return "";
 }
 

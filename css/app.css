@@ -119,11 +119,37 @@ header {
   display: block;
 }
 
+.capture-controls {
+  position: absolute;
+  z-index: 2;
+  top: 12px;
+  right: 12px;
+  display: flex;
+  gap: 8px;
+}
+
+.capture-btn {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  color: var(--fg);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 28%);
+}
+
+.capture-btn:hover { background: var(--surface-2); }
+.capture-btn:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+.capture-btn.is-recording { background: #8f2d2d; color: #fff1ed; }
+
 .stage.is-full {
   position: fixed;
   inset: 0;
   z-index: 40;
 }
+
+.stage.is-full .capture-controls { top: 76px; }
 
 .stage-bar {
   position: absolute;
@@ -467,22 +493,10 @@ header {
   gap: 8px;
 }
 
-.record-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 999px;
-  background: currentColor;
-}
-
-.pill.is-recording {
-  background: #8f2d2d;
-  color: #f3efe6;
-}
-
-.pill.is-recording .record-dot { background: #ffb4b4; }
-
 @media (max-width: 640px) {
   header { gap: 8px; padding-inline: 12px; }
   .readout .hz { font-size: 1rem; }
   .brand h1 { letter-spacing: 0.14em; }
+  .capture-controls { top: 8px; right: 8px; gap: 6px; }
+  .stage.is-full .capture-controls { top: 68px; }
 }
