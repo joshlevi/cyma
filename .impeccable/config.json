@@ -1,0 +1,14 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "fraunces",
+        "createdAt": "2026-12-13T14:03:58.435Z",
+        "reason": "Incumbent CYMA display face preserved during scoped upload and capture-control refinement"
+      }
+    ]
+  }
+}
