@@ -26,6 +26,8 @@ export const CHANTS = [
     hz: 136.1,
     vowel: "aum",
     detail: "Cosmic",
+    sample: "assets/audio/monk-om.mp3",
+    sampleHz: 90,
     source: "Hans Cousto, The Cosmic Octave: the Earth-year tone, an audible octave of Earth's orbit, about 136.10 Hz, near C#. Often called the cosmic Om.",
   },
   {
@@ -34,6 +36,8 @@ export const CHANTS = [
     hz: 432,
     vowel: "aum",
     detail: "432",
+    sample: "assets/audio/human-aum-528.mp3",
+    sampleHz: 129,
     source: "A modern pairing of Om with the 432 Hz tuning. Not a classical mantra pitch.",
   },
   {
@@ -42,6 +46,8 @@ export const CHANTS = [
     hz: 396,
     vowel: "ah",
     detail: "Root",
+    sample: "assets/audio/human-aum-528.mp3",
+    sampleHz: 129,
     source: "Bija Lam for Muladhara is classical (sat-cakra teachings). Pairing it with solfeggio 396 Hz is a late-20th-century sound-healing map (Puleo / Horowitz list, later laid on the chakras).",
   },
   {
@@ -50,6 +56,8 @@ export const CHANTS = [
     hz: 417,
     vowel: "ah",
     detail: "Sacral",
+    sample: "assets/audio/human-aum-528.mp3",
+    sampleHz: 129,
     source: "Bija Vam for Svadhisthana is classical. The 417 Hz pairing is the same modern solfeggio-to-chakra map.",
   },
   {
@@ -58,6 +66,8 @@ export const CHANTS = [
     hz: 528,
     vowel: "ah",
     detail: "Solar",
+    sample: "assets/audio/human-aum-528.mp3",
+    sampleHz: 129,
     source: "Bija Ram for Manipura is classical. 528 Hz is the solfeggio 'MI' tone in that modern map, also called a heart tone in other charts.",
   },
   {
@@ -66,6 +76,8 @@ export const CHANTS = [
     hz: 639,
     vowel: "ah",
     detail: "Heart",
+    sample: "assets/audio/human-aum-528.mp3",
+    sampleHz: 129,
     source: "Bija Yam for Anahata is classical. 639 Hz is the solfeggio step commonly placed on the heart in the same modern map.",
   },
   {
@@ -74,6 +86,8 @@ export const CHANTS = [
     hz: 741,
     vowel: "ah",
     detail: "Throat",
+    sample: "assets/audio/human-aum-528.mp3",
+    sampleHz: 129,
     source: "Bija Ham for Vishuddha is classical. 741 Hz is the solfeggio step commonly placed on the throat.",
   },
   {
@@ -82,6 +96,8 @@ export const CHANTS = [
     hz: 852,
     vowel: "aum",
     detail: "Brow",
+    sample: "assets/audio/human-aum-528.mp3",
+    sampleHz: 129,
     source: "Om as the Ajna bija is classical. 852 Hz is the solfeggio step commonly placed on the brow.",
   },
   {
@@ -90,6 +106,8 @@ export const CHANTS = [
     hz: 528,
     vowel: "ah",
     detail: "Heart",
+    sample: "assets/audio/human-aum-528.mp3",
+    sampleHz: 129,
     source: "The open Ah is widely sung as a heart syllable at the 528 Hz solfeggio tone in contemporary practice.",
   },
   {
@@ -98,6 +116,8 @@ export const CHANTS = [
     hz: 432,
     vowel: "u",
     detail: "Sufi",
+    sample: "assets/audio/human-aum-528.mp3",
+    sampleHz: 129,
     source: "Hu is the Sufi zikr of the divine name. It has no single classical pitch. 432 Hz is one widespread modern pairing; others use 528 Hz.",
   },
 ];
@@ -107,13 +127,13 @@ export function chantById(id) {
 }
 
 /**
- * Sung fundamental. Stays put through 528 Hz. Higher associations drop
- * one octave so the vowel is still a voice. The dish uses the stated Hz.
+ * Fold a stated association into a natural adult male chant register.
+ * The dish still uses the stated frequency and its harmonics.
  */
 export function voiceHz(hz) {
   let sounding = hz;
   let octaves = 0;
-  while (sounding > 560) {
+  while (sounding > 200) {
     sounding /= 2;
     octaves += 1;
   }

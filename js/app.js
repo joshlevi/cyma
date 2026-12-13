@@ -255,7 +255,11 @@ function bind() {
     const chant = chantById(button.dataset.chant);
     if (chant) {
       error = "";
-      engine.playChant(chant);
+      void engine.playChant(chant).catch((cause) => {
+        error = cause instanceof Error ? cause.message : "Unable to load the human chant.";
+        engine.rest();
+        refresh();
+      });
       refresh();
     }
   });
@@ -502,7 +506,7 @@ function statusText() {
   }
   if (source === "chant" && engine.chant) {
     const sung = engine.chant.octaves
-      ? ` Voiced an octave lower so it stays a voice. The water uses ${formatHz(engine.chant.hz)} Hz.`
+      ? ` Voiced ${engine.chant.octaves} octave${engine.chant.octaves === 1 ? "" : "s"} lower so it stays human. The water uses ${formatHz(engine.chant.hz)} Hz.`
       : "";
     return `${engine.chant.name} · ${formatHz(engine.chant.hz)} Hz.${sung}`;
   }
