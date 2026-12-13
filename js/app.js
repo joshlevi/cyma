@@ -54,6 +54,7 @@ const state = {
   lfoDepth: 0,
   preset: null,
   viewMode: "physical",
+  viewMode: "physical",
 };
 
 const micHold = Array.from({ length: 6 }, () => ({ hz: 0, mag: 0, db: -99 }));
@@ -107,6 +108,8 @@ function mount() {
       silent: drive.silent,
       color: drive.color,
       beatHz: drive.beatHz,
+      style: state.viewMode,
+      spectrum: drive.measured,
       dt,
     });
     view = { ...drive, figure: water.label };
@@ -149,6 +152,12 @@ function template() {
         </div>
       </div>
       <section class="tools" id="tools">
+        <div class="mode-switch" role="group" aria-label="Water visualization">
+          <button type="button" id="mode-physical" aria-pressed="true">Faraday</button>
+          <button type="button" id="mode-mandala" aria-pressed="false">Mandala</button>
+        </div>
+        <p class="hint mode-note" id="mode-note">Faraday: the physical standing-wave model.</p>
+        <p class="hint" id="mandala-read" hidden></p>
         <p class="status" id="status"></p>
         <div id="mic-readout" hidden>
           <p class="mic-pitch" id="mic-pitch"></p>
@@ -236,6 +245,8 @@ function bind() {
     moreOpen = !moreOpen;
     refresh();
   });
+  $("mode-physical").addEventListener("click", () => setViewMode("physical"));
+  $("mode-mandala").addEventListener("click", () => setViewMode("mandala"));
   $("snapshot").addEventListener("click", saveSnapshot);
   $("record").addEventListener("click", () => void toggleRecord());
   $("chakras").addEventListener("click", (event) => {
@@ -289,6 +300,7 @@ function bind() {
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && full) setFull(false);
   });
+  setViewMode(state.viewMode, false);
 }
 
 
@@ -480,6 +492,12 @@ function paintReadout() {
   if (note) parts.push(`${note.note} ${signed(note.cents)}`);
   meta.textContent = parts.join(" · ");
   figure.textContent = view.figure;
+  const mandalaRead = $("mandala-read");
+  if (mandalaRead) {
+    const showMeasure = state.viewMode === "mandala" && water && water.measure && !silent;
+    mandalaRead.hidden = !showMeasure;
+    if (showMeasure) mandalaRead.textContent = water.measure.text;
+  }
   meter.style.width = `${Math.round(view.amp * 100)}%`;
   meter.style.background = cssColor(view.color);
   paintMicReadout();
@@ -623,7 +641,18 @@ function sampleDrive() {
     quality: qualityOf(hz, silent ? 1 : score, silent),
     partials: source === "mic" && !silent ? partialLine(peaks) : "",
     spectrum: source === "mic" && reading ? reading.spectrum : null,
+    measured: copyMeasured(reading),
   };
+}
+
+function copyMeasured(reading) {
+  if (!reading || !(reading.count > 0) || !(reading.clarity > 0.45)) return null;
+  const measured = [];
+  for (let i = 0; i < reading.count; i += 1) {
+    const peak = reading.peaks[i];
+    if (peak && peak.hz > 20 && peak.mag > 0) measured.push({ hz: peak.hz, mag: peak.mag });
+  }
+  return measured.length ? measured : null;
 }
 
 function partialLine(peaks) {
@@ -922,6 +951,7 @@ function loadState() {
     state.lfoDepth = clamp(Number(data.lfoDepth) || 0, 0, 1);
     state.leftHz = clamp(Number(data.leftHz) || 200, 40, 1000);
     state.rightHz = clamp(Number(data.rightHz) || 202, 40, 1000);
+    state.viewMode = data.viewMode === "mandala" ? "mandala" : "physical";
   } catch { /* ignore unreadable settings */ }
 }
 
@@ -939,8 +969,29 @@ function save() {
       lfoDepth: state.lfoDepth,
       leftHz: state.leftHz,
       rightHz: state.rightHz,
+      viewMode: state.viewMode,
     }));
   } catch { /* private mode */ }
+}
+
+function setViewMode(mode, persist = true) {
+  state.viewMode = mode === "mandala" ? "mandala" : "physical";
+  const physical = $("mode-physical");
+  const mandala = $("mode-mandala");
+  const note = $("mode-note");
+  if (physical && mandala) {
+    const artistic = state.viewMode === "mandala";
+    physical.classList.toggle("is-on", !artistic);
+    mandala.classList.toggle("is-on", artistic);
+    physical.setAttribute("aria-pressed", artistic ? "false" : "true");
+    mandala.setAttribute("aria-pressed", artistic ? "true" : "false");
+    if (note) {
+      note.textContent = artistic
+        ? "Mandala: geometry drawn from the measured spectrum."
+        : "Faraday: the physical standing-wave model.";
+    }
+  }
+  if (persist) save();
 }
 
 function hzToSlider(hz) {

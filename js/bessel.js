@@ -4,7 +4,7 @@
  * and that single bad sample was flattening the whole pattern.
  */
 
-const ORDERS = 13;
+const ORDERS = 18;
 const X_MAX = 80;
 const STEPS = 1600;
 const DX = X_MAX / STEPS;
@@ -19,7 +19,6 @@ const TABLE = Array.from({ length: ORDERS }, () => new Float32Array(STEPS + 1));
     for (let n = 0; n < ORDERS; n += 1) TABLE[n][i] = column[n];
   }
 }
-
 export function besselJ(order, x) {
   const n = order < 0 ? 0 : order >= ORDERS ? ORDERS - 1 : order | 0;
   const ax = x < 0 ? -x : x;
@@ -42,6 +41,13 @@ export function besselZero(m, s) {
   return Math.PI * (s + 0.5 * m - 0.25);
 }
 
+/** J'_m(x). Order 0 is −J_1. */
+export function besselJp(order, x) {
+  const m = order < 0 ? 0 : order | 0;
+  if (m === 0) return -besselJ(1, x);
+  return 0.5 * (besselJ(m - 1, x) - besselJ(m + 1, x));
+}
+
 function besselColumn(x, maxOrder) {
   const m = Math.max(maxOrder + 12, Math.ceil(x) + 24);
   const acc = new Float64Array(m + 2);
@@ -59,3 +65,4 @@ function besselColumn(x, maxOrder) {
   for (let n = 0; n <= maxOrder; n += 1) out[n] = acc[n] * scale;
   return out;
 }
+

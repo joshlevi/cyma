@@ -1,8 +1,7 @@
-import { besselJ, besselZero } from "./bessel.js";
-import { patternLabel, planModes } from "./physics.js";
+import { planMandala } from "./mandala.js";
+import { patternLabel, planModes, surfaceHeight } from "./physics.js";
 
-const SIZE = 216;
-const PROFILE = 160;
+const SIZE = 304;
 
 /**
  * Renders the Faraday standing-wave field into the dish.
@@ -25,9 +24,10 @@ export class WaterView {
     this.height = new Float32Array(SIZE * SIZE);
     this.rho = new Float32Array(SIZE * SIZE);
     this.ang = new Float32Array(SIZE * SIZE);
-    this.profile = new Float32Array(PROFILE);
-    this.j0 = new Float32Array(PROFILE);
-    this.modeProfiles = Array.from({ length: 5 }, () => new Float32Array(PROFILE));
+    this.mix = 0;
+    this.styleMix = 0;
+    this.ka = 40;
+    this.gain = 1;
     this.time = 0;
     this.label = "Still";
     this.width = 0;
@@ -72,57 +72,40 @@ export class WaterView {
     this.resize();
     const dt = Number.isFinite(input.dt) ? input.dt : 1 / 60;
     this.time += dt;
-    const plan = planModes(input.peaks, input.amp, input.consonance, this.time);
-    this.label = input.silent || !plan.modes.length ? "Still" : patternLabel(plan);
-    if (input.silent || !plan.modes.length) {
-      this.paintStill(input.color);
-      return;
-    }
-    this.paintField(plan, input);
+    const wantStyle = input.style === "mandala" ? 1 : 0;
+    this.styleMix += (wantStyle - this.styleMix) * (1 - Math.exp(-dt / 0.48));
+    if (this.styleMix < 0.001) this.styleMix = 0;
+    if (this.styleMix > 0.999) this.styleMix = 1;
+    const physical = planModes(input.peaks, input.amp, input.consonance, this.time);
+    const heard = input.spectrum && input.spectrum.length ? input.spectrum : input.peaks;
+    const mandala = this.styleMix > 0.004 ? planMandala(heard, input.amp, input.consonance, this.time) : physical;
+    this.measure = this.styleMix > 0.5 && mandala.measure ? mandala.measure : null;
+    const shown = this.styleMix > 0.5 ? mandala : physical;
+    const driven = !input.silent && ((physical.waves && physical.waves.length) || (mandala.waves && mandala.waves.length));
+    if (driven && shown.waves && shown.waves[0] && shown.waves[0].ka) this.ka = shown.waves[0].ka;
+    this.gain = shown.gain || (driven ? 1 : 0);
+    const target = driven ? 1 : 0;
+    const tau = this.ka > 200 ? 0.34 : 0.52;
+    this.mix += (target - this.mix) * (1 - Math.exp(-dt / tau));
+    if (this.mix < 0.001) this.mix = 0;
+    if (this.mix > 0.999) this.mix = 1;
+    if (driven) this.computeField(physical, mandala, input);
+    this.label = this.mix < 0.35 ? "Still" : patternLabel(shown);
+    this.paintBlend(input.color);
   }
 
-  paintStill(color) {
-    const ctx = this.ctx;
-    const w = this.width;
-    const h = this.cssHeight;
-    const dpr = this.dpr;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = "#070605";
-    ctx.fillRect(0, 0, w, h);
-    const cx = w / 2;
-    const cy = h / 2;
-    const radius = Math.min(w, h) * 0.5;
-    const pool = ctx.createRadialGradient(cx, cy, radius * 0.1, cx, cy, radius);
-    pool.addColorStop(0, "#141c28");
-    pool.addColorStop(0.72, "#0a1018");
-    pool.addColorStop(1, "#07080c");
-    ctx.beginPath();
-    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-    ctx.fillStyle = pool;
-    ctx.fill();
-    this.strokeRim(ctx, cx, cy, radius, color, 0.55);
-  }
-
-  paintField(plan, input) {
+  computeField(physical, mandala, input) {
     this.stillKey = "";
-    const beat = input.beatHz > 0.15 ? input.beatHz : 0;
-    const env = beat
-      ? 0.62 + 0.38 * (0.5 + 0.5 * Math.sin(this.time * beat * Math.PI * 2))
-      : 1;
-    const turb = plan.turb;
-    const modes = plan.modes;
-    const j0Edge = besselZero(0, Math.max(1, Math.round(modes[0].rings)));
-    fillRadial(this.j0, (r) => besselJ(0, j0Edge * r));
-    modes.forEach((mode, index) => {
-      const edge = besselZero(mode.m, Math.max(1, Math.round(mode.rings)));
-      fillRadial(this.modeProfiles[index], (r) => besselJ(mode.m, edge * r));
-    });
-
+    const beat = input.beatHz > 0.35 ? Math.min(input.beatHz, 16) : 0;
+    const pulse = beat ? 0.5 + 0.5 * Math.sin(this.time * beat * Math.PI * 2) : 1;
+    const turb = (this.styleMix > 0.5 ? mandala.turb : physical.turb) || 0;
+    this.beatEnv = beat ? 1 - (0.18 + turb * 0.35) * (1 - pulse) : 1;
     const height = this.height;
     const rho = this.rho;
     const ang = this.ang;
-    let maxAbs = 0.0001;
-    const body = turb > 0.25 ? 0.18 : 0.72;
+    const time = this.time;
+    const mandalaAmount = this.styleMix;
+    const physicalAmount = 1 - mandalaAmount;
     for (let i = 0; i < height.length; i += 1) {
       const r = rho[i];
       if (r > 1) {
@@ -131,55 +114,56 @@ export class WaterView {
       }
       const nx = Math.cos(ang[i]) * r;
       const ny = Math.sin(ang[i]) * r;
-      let rr = r;
-      let th = ang[i];
-      if (turb > 0) {
-        const wobble = Math.sin(nx * 9 + this.time * (1.1 + turb * 2.4)) * Math.sin(ny * 11 - this.time * 1.6);
-        rr = clamp(r + turb * 0.16 * wobble, 0, 1);
-        th += turb * 0.9 * Math.sin(nx * 6.5 + ny * 5.5 - this.time * 1.8);
-      }
-      let h = body * sampleProfile(this.j0, rr);
-      let weight = body;
-      for (let m = 0; m < modes.length; m += 1) {
-        const mode = modes[m];
-        const radial = sampleProfile(this.modeProfiles[m], rr);
-        const wave = Math.cos(mode.m * th + mode.phase);
-        const mag = mode.mag;
-        h += mag * radial * wave;
-        weight += mag;
-      }
-      if (turb > 0) {
-        h += turb * 0.9 * Math.sin(nx * 14 + this.time * 2.2) * Math.sin(ny * 16 - this.time * 1.5);
-        h += turb * 0.6 * Math.sin(nx * 7 + ny * 12 + this.time * 1.3);
-      }
-      h /= Math.max(0.001, weight);
+      let h = 0;
+      if (physicalAmount > 0.004) h += physicalAmount * surfaceHeight(physical, nx, ny, time);
+      if (mandalaAmount > 0.004) h += mandalaAmount * surfaceHeight(mandala, nx, ny, time);
       height[i] = h;
-      const abs = Math.abs(h);
-      if (abs > maxAbs) maxAbs = abs;
     }
+  }
 
+  paintBlend(color) {
+    const mix = this.mix;
+    const rho = this.rho;
+    const height = this.height;
     const data = this.image.data;
-    const color = input.color;
-    const depth = 0.72 + 0.28 * clamp((input.amp - 0.22) / 0.5, 0, 1);
+    const env = this.beatEnv || 1;
+    const gain = this.gain || 1;
     for (let i = 0; i < height.length; i += 1) {
       const o = i * 4;
       const r = rho[i];
       if (r > 1) {
-        data[o] = 5;
-        data[o + 1] = 6;
-        data[o + 2] = 8;
+        data[o] = 4;
+        data[o + 1] = 5;
+        data[o + 2] = 7;
         data[o + 3] = 255;
         continue;
       }
-      let s = Math.min(1, Math.abs(height[i]) / maxAbs);
-      if (s < 0.07) s *= s / 0.07;
-      s = Math.pow(s, 0.78) * env * depth * (1 - r * r * 0.18);
-      if (s < 0) s = 0;
-      if (s > 1) s = 1;
-      const spec = Math.min(1, s * s * 1.35);
-      data[o] = byte(3 + color.r * s * 0.7 + 255 * spec * 0.58);
-      data[o + 1] = byte(7 + color.g * s * 0.76 + 246 * spec * 0.5);
-      data[o + 2] = byte(14 + color.b * s * 0.66 + 214 * spec * 0.32);
+      const y = Math.floor(i / SIZE);
+      const x = i - y * SIZE;
+      const here = meniscus(r) * (1 - mix) + height[i] * mix;
+      const left = x > 0 ? meniscus(rho[i - 1]) * (1 - mix) + height[i - 1] * mix : here;
+      const right = x + 1 < SIZE ? meniscus(rho[i + 1]) * (1 - mix) + height[i + 1] * mix : here;
+      const up = y > 0 ? meniscus(rho[i - SIZE]) * (1 - mix) + height[i - SIZE] * mix : here;
+      const down = y + 1 < SIZE ? meniscus(rho[i + SIZE]) * (1 - mix) + height[i + SIZE] * mix : here;
+      const h = here;
+      const hx = (right - left) * 0.5;
+      const hy = (down - up) * 0.5;
+      const slope = Math.min(1, Math.hypot(hx, hy) * 3.2);
+      const nxL = -hx * 5;
+      const nyL = -hy * 5;
+      const nzL = 1;
+      const inv = 1 / Math.hypot(nxL, nyL, nzL);
+      const light = Math.max(0, (nxL * 0.4 + nyL * -0.2 + nzL * 0.9) * inv);
+      const spec = (light ** 14) * (0.35 + slope) * (0.06 + 0.94 * mix);
+      const crest = Math.pow(Math.min(1, Math.max(0, h) / (mix > 0.45 ? 1.55 : 0.42)), mix > 0.45 ? 0.58 : 0.85);
+      const idleDim = 0.52 + 0.48 * mix;
+      const lit = Math.min(1, crest * 0.92 + spec * 0.55) * (mix > 0.2 ? env : 1) * (0.55 + 0.45 * gain) * idleDim;
+      const cr = color.r * mix + 176 * (1 - mix);
+      const cg = color.g * mix + 198 * (1 - mix);
+      const cb = color.b * mix + 206 * (1 - mix);
+      data[o] = byte(6 + cr * lit * 0.8 + 255 * spec);
+      data[o + 1] = byte(12 + cg * lit * 0.72 + 236 * spec);
+      data[o + 2] = byte(18 + cb * lit * 0.55 + 200 * spec);
       data[o + 3] = 255;
     }
     this.bctx.putImageData(this.image, 0, 0);
@@ -212,20 +196,9 @@ export class WaterView {
     ctx.stroke();
   }
 }
-
-function fillRadial(out, fn) {
-  for (let i = 0; i < PROFILE; i += 1) out[i] = fn(i / (PROFILE - 1));
-}
-
-function sampleProfile(samples, r) {
-  const x = clamp(r, 0, 1) * (PROFILE - 1);
-  const i = Math.min(PROFILE - 2, Math.floor(x));
-  const t = x - i;
-  return samples[i] * (1 - t) + samples[i + 1] * t;
-}
-
-function clamp(v, lo, hi) {
-  return Math.min(hi, Math.max(lo, v));
+function meniscus(r) {
+  if (r > 1) return 0;
+  return 0.03 * r * r;
 }
 
 function byte(v) {
@@ -233,3 +206,4 @@ function byte(v) {
   if (v > 255) return 255;
   return v;
 }
+
