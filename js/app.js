@@ -66,7 +66,6 @@ let water = null;
 let full = false;
 let moreOpen = false;
 let error = "";
-let analysisToken = 0;
 let recorder = null;
 let recordChunks = [];
 let recordMime = "video/webm";
@@ -156,13 +155,9 @@ function template() {
           <canvas id="mic-spectrum" width="640" height="42" aria-hidden="true"></canvas>
         </div>
         <div class="chakras" id="chakras"></div>
-        <div class="row row-4" id="sources">
+        <div class="row row-3" id="sources">
           <button type="button" class="pill" id="mic" aria-label="Microphone">${icon("mic")} Mic</button>
           <button type="button" class="pill" id="tone" aria-label="Tone">Tone</button>
-          <label class="pill file-pick" id="examine" aria-label="Upload audio">
-            UPLOAD
-            <input id="file" type="file" accept="audio/*,.mp3,.wav,.wave,.m4a,.aac,.ogg,.flac" />
-          </label>
           <button type="button" class="pill" id="more" aria-label="More controls">${icon("chevron")}</button>
         </div>
         <div class="meter" aria-hidden="true"><span id="meter"></span></div>
@@ -226,11 +221,6 @@ function bind() {
     pushAudio();
     engine.playTone();
     refresh();
-  });
-  $("file").addEventListener("change", () => {
-    const file = $("file").files && $("file").files[0];
-    $("file").value = "";
-    if (file) void examine(file);
   });
   $("more").addEventListener("click", () => {
     moreOpen = !moreOpen;
@@ -380,7 +370,6 @@ function refresh() {
   $("mic").classList.toggle("is-on", source === "mic");
   $("stage-mic").classList.toggle("is-on", source === "mic");
   $("tone").classList.toggle("is-on", source === "tone");
-  $("examine").classList.toggle("is-on", source === "file");
   $("more").classList.toggle("is-on", moreOpen);
   $("more").classList.toggle("is-open", moreOpen);
   $("more-panel").hidden = !moreOpen;
@@ -486,8 +475,7 @@ function paintReadout() {
   const status = $("status");
   if (status && status.textContent !== statusText()) status.textContent = statusText();
   const source = engine.source;
-  if ($("examine").classList.contains("is-on") !== (source === "file")) refresh();
-  else if ($("stop").classList.contains("is-on") !== (source !== "idle")) refresh();
+  if ($("stop").classList.contains("is-on") !== (source !== "idle")) refresh();
 }
 
 function statusText() {
@@ -500,9 +488,6 @@ function statusText() {
     return view.layer
       ? `${view.layer} · ${formatHz(view.layerHz || view.hz)} Hz`
       : "The water is following the microphone.";
-  }
-  if (source === "file") {
-    return engine.fileName ? `Playing ${engine.fileName} on the water.` : "Reading the file on the water.";
   }
   if (source === "chant" && engine.chant) {
     const sung = engine.chant.octaves
@@ -756,22 +741,7 @@ async function toggleMic() {
   }
 }
 
-async function examine(file) {
-  error = "";
-  const token = ++analysisToken;
-  try {
-    const buffer = await engine.loadFile(file);
-    if (!buffer || token !== analysisToken) return;
-    refresh();
-  } catch {
-    if (token !== analysisToken) return;
-    error = "Couldn't read that file. Try mp3, wav, m4a, or ogg.";
-    refresh();
-  }
-}
-
 function stopAll() {
-  analysisToken += 1;
   engine.rest();
   error = "";
   refresh();
