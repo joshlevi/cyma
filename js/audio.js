@@ -86,6 +86,8 @@ export class AudioEngine {
     this.chantStarted = 0;
     this.chantNode = null;
     this.chantBuffers = new Map();
+    this.chantAnalyses = new Map();
+    this.chantAnalysis = null;
     this.buffer = null;
     this.ticket = 0;
     this.ctx = null;
@@ -349,10 +351,12 @@ export class AudioEngine {
     this.stopChant();
     const voiced = voiceHz(chant.hz);
     this.chant = { ...chant, sounding: voiced.sounding, octaves: voiced.octaves };
-    this.chantStarted = this.ctx.currentTime;
     this.source = "chant";
     this.route(this.synthGain, true);
-    const buffer = await this.loadChantBuffer(chant.sample);
+    const [buffer, analysis] = await Promise.all([
+      this.loadChantBuffer(chant.sample),
+      this.loadChantAnalysis(`${chant.sample}.analysis.json`),
+    ]);
     if (ticket !== this.ticket || !this.chant || this.chant.id !== chant.id) return;
     const node = this.ctx.createBufferSource();
     node.buffer = buffer;
@@ -360,6 +364,8 @@ export class AudioEngine {
     node.playbackRate.value = this.chant.sounding / chant.sampleHz;
     node.connect(this.chantGain);
     this.chantGain.gain.setTargetAtTime(this.params.volume * 0.72, this.ctx.currentTime, 0.18);
+    this.chantStarted = this.ctx.currentTime;
+    this.chantAnalysis = analysis;
     node.start();
     this.chantNode = node;
   }
@@ -373,9 +379,39 @@ export class AudioEngine {
     return buffer;
   }
 
+  async loadChantAnalysis(url) {
+    if (this.chantAnalyses.has(url)) return this.chantAnalyses.get(url);
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`Unable to load chant analysis (${response.status})`);
+    const analysis = await response.json();
+    if (!analysis || !Array.isArray(analysis.frames) || !analysis.frames.length) {
+      throw new Error("The chant analysis track is invalid");
+    }
+    this.chantAnalyses.set(url, analysis);
+    return analysis;
+  }
+
   chantAge() {
     if (!this.chant || !this.ctx) return 0;
     return Math.max(0, this.ctx.currentTime - this.chantStarted);
+  }
+
+  chantReading() {
+    const analysis = this.chantAnalysis;
+    const chant = this.chant;
+    if (!analysis || !chant || !this.chantNode || !analysis.frames.length) return null;
+    const playbackRate = this.chantNode.playbackRate.value;
+    const sourceTime = (this.chantAge() * playbackRate) % analysis.duration;
+    const index = Math.min(
+      analysis.frames.length - 1,
+      Math.max(0, Math.round(sourceTime / analysis.hopSeconds)),
+    );
+    const frame = analysis.frames[index];
+    const waterScale = chant.hz / chant.sampleHz;
+    const peaks = frame[4].map(([hz, mag]) => ({ hz: hz * waterScale, mag }));
+    const hz = frame[1] > 0 ? frame[1] * waterScale : 0;
+    const amp = clamp(frame[2] / Math.max(1e-6, analysis.referenceRms || 1), 0, 1);
+    return { hz, amp, clarity: frame[3], peaks, sourceTime };
   }
 
   stopChant() {
@@ -389,6 +425,7 @@ export class AudioEngine {
       try { this.chantNode.disconnect(); } catch { /* already disconnected */ }
       this.chantNode = null;
     }
+    this.chantAnalysis = null;
     this.chant = null;
   }
 

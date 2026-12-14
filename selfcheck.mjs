@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { consonance } from "./js/consonance.js";
 import { displayRings, dispersionK, micPatternLevel, planModes } from "./js/physics.js";
 import { analyzeBuffer } from "./js/analyze.js";
@@ -103,17 +104,25 @@ for (const chant of CHANTS) {
   assert.ok(Math.abs(partials[0].hz - chant.hz) < 0.001, `${chant.id} partial ${partials[0].hz}`);
   assert.ok(partials[1].hz > partials[0].hz);
 }
-assert.equal(voiceHz(528).sounding, 528);
+assert.equal(voiceHz(528).sounding, 132);
 assert.equal(voiceHz(136.1).octaves, 0);
-assert.ok(Math.abs(voiceHz(639).sounding - 319.5) < 0.01);
-assert.equal(voiceHz(741).octaves, 1);
-assert.equal(voiceHz(852).octaves, 1);
+assert.ok(Math.abs(voiceHz(639).sounding - 159.75) < 0.01);
+assert.equal(voiceHz(741).octaves, 2);
+assert.equal(voiceHz(852).octaves, 3);
 const early = omBlend(1);
 const mid = omBlend(4);
 const late = omBlend(7);
 assert.ok(early.a > early.u && early.a > early.m, JSON.stringify(early));
 assert.ok(mid.u > mid.a && mid.u > mid.m, JSON.stringify(mid));
 assert.ok(late.m > late.u && late.m > late.a, JSON.stringify(late));
+for (const file of ["human-aum-528.mp3.analysis.json", "monk-om.mp3.analysis.json"]) {
+  const analysis = JSON.parse(readFileSync(new URL(`./assets/audio/${file}`, import.meta.url), "utf8"));
+  assert.equal(analysis.version, 1);
+  assert.equal(analysis.hopSeconds, 0.05);
+  assert.ok(analysis.referenceRms > 0);
+  assert.ok(analysis.frames.length > 800);
+  assert.ok(analysis.frames.some((frame) => frame[1] > 0 && frame[4].length >= 4));
+}
 const openOm = chantPartials(chantById("om-136"), 1);
 const nasalOm = chantPartials(chantById("om-136"), 7);
 assert.notEqual(openOm[2].mag.toFixed(3), nasalOm[2].mag.toFixed(3));

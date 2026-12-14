@@ -562,10 +562,15 @@ function sampleDrive() {
     const sensed = reading ? Math.min(1, reading.amp * 2.6) : 0;
     amp = state.volume > 0.02 ? Math.max(sensed, 0.42) : 0;
   } else if (source === "chant" && engine.chant) {
-    peaks = chantPartials(engine.chant, engine.chantAge());
+    const registered = engine.chantReading();
+    peaks = registered?.peaks?.length
+      ? registered.peaks
+      : chantPartials(engine.chant, engine.chantAge());
     score = consonance(peaks);
-    heard = engine.chant.hz;
-    const sensed = reading ? Math.min(1, reading.amp * 2.6) : 0;
+    heard = registered?.hz || engine.chant.hz;
+    const sensed = registered
+      ? Math.min(1, registered.amp * 1.25)
+      : reading ? Math.min(1, reading.amp * 2.6) : 0;
     amp = state.volume > 0.02 ? Math.max(sensed, 0.42) : 0;
   } else if (source === "mic" && reading) {
     const sensed = reading.rms * (state.sensitivity / 1.8);
